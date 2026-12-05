@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { UserPlus, Users as UsersIcon, Building2, Upload, Trash2, FileSpreadsheet, CalendarDays, Mail, FileUp, Package } from 'lucide-react'
+import { UserPlus, Users as UsersIcon, Building2, Upload, Trash2, FileSpreadsheet, CalendarDays, Mail, FileUp, Package, Bell } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { SuppliersCard } from '@/components/stock/SuppliersCard'
@@ -15,6 +15,7 @@ import { useBusinessSettings } from '@/lib/store/business-settings-store'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 import { formatMoney, gpToMarkup, markupToGp, withMarkup } from '@/lib/utils'
+import { getExistingSubscription, isPushSupported, subscribeToPush, unsubscribeFromPush } from '@/lib/push/subscribe'
 import { createUser } from '@/lib/api/createUser'
 import { deleteUser } from '@/lib/api/deleteUser'
 import { connectGmail, disconnectGmail, EMAIL_CHECK_INTERVAL_OPTIONS, getEmailConnectionStatus, setEmailCheckInterval, type EmailConnectionStatus } from '@/lib/api/email'
@@ -475,6 +476,66 @@ function EmailIntegrationCard() {
   )
 }
 
+function PhoneNotificationsCard() {
+  const [supported] = useState(() => isPushSupported())
+  const [on, setOn] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!supported) return
+    getExistingSubscription().then((sub) => setOn(!!sub))
+  }, [supported])
+
+  const toggle = async () => {
+    setBusy(true)
+    try {
+      if (on) {
+        await unsubscribeFromPush()
+        setOn(false)
+        toast.success('Phone notifications off for this device')
+      } else {
+        await subscribeToPush()
+        setOn(true)
+        toast.success("Notifications on — you'll get a ping when a website quote request comes in")
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not change notifications')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Bell className="size-4 text-muted-foreground" />
+          Phone notifications
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {supported ? (
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-sm text-muted-foreground">
+              {on
+                ? 'This device gets a ping when a new website quote request arrives.'
+                : 'Get a ping on this device when a new website quote request arrives.'}
+            </p>
+            <Button size="sm" variant={on ? 'secondary' : 'primary'} disabled={busy || on === null} onClick={toggle}>
+              {on ? 'Turn off' : 'Turn on'}
+            </Button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            This device can't do push notifications. On iPhone, add TradeFlow to your Home Screen first (Share, then Add to Home Screen),
+            then open it from there and come back to this page.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 function ImportDataCard() {
   const navigate = useNavigate()
 
@@ -777,6 +838,8 @@ export default function Settings() {
       <QuoteDefaultsCard />
 
       <EmailIntegrationCard />
+
+      <PhoneNotificationsCard />
 
       <SuppliersCard />
 
