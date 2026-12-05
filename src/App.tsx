@@ -43,6 +43,7 @@ import ExpensesList from '@/pages/ExpensesList'
 import ExpenseNew from '@/pages/ExpenseNew'
 import BankStatement from '@/pages/BankStatement'
 import TripsList from '@/pages/TripsList'
+import EnquiriesList from '@/pages/EnquiriesList'
 import CalendarPage from '@/pages/Calendar'
 import Reports from '@/pages/Reports'
 import BreakEven from '@/pages/BreakEven'
@@ -94,6 +95,7 @@ function OwnerApp() {
                     <Route path="expenses/new" element={<ExpenseNew />} />
                     <Route path="expenses/bank" element={<BankStatement />} />
                     <Route path="trips" element={<TripsList />} />
+                    <Route path="enquiries" element={<EnquiriesList />} />
                     <Route path="products" element={<ProductsList />} />
                     <Route path="orders" element={<StockOrders />} />
                     <Route path="reports" element={<Reports />} />

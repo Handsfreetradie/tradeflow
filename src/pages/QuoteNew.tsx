@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -22,12 +22,13 @@ const NEW_CUSTOMER = '__new__'
 
 export default function QuoteNew() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { addQuote } = useQuotesStore()
   const { customers, addCustomer } = useCustomersStore()
   const { settings: business, loading: businessLoading } = useBusinessSettings()
 
   const [submitting, setSubmitting] = useState(false)
-  const [customerId, setCustomerId] = useState('')
+  const [customerId, setCustomerId] = useState(() => searchParams.get('customerId') ?? '')
   const [newCustomerName, setNewCustomerName] = useState('')
   const [gstType, setGstType] = useState<GstType>('gst_inclusive')
   const [gstTypeTouched, setGstTypeTouched] = useState(false)

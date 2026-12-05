@@ -13,6 +13,7 @@ import {
   Calendar,
   CalendarDays,
   Phone,
+  Inbox,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -33,6 +34,7 @@ export const NAV_ITEMS: NavDef[] = [
   { key: 'dashboard', to: '/', icon: LayoutDashboard, label: 'Dashboard', shortLabel: 'Home', locked: true },
   { key: 'jobs', to: '/jobs', icon: Briefcase, label: 'Jobs' },
   { key: 'invoices', to: '/invoices', icon: FileText, label: 'Invoices' },
+  { key: 'enquiries', to: '/enquiries', icon: Inbox, label: 'Enquiries' },
   { key: 'quotes', to: '/quotes', icon: FileSpreadsheet, label: 'Quotes' },
   { key: 'customers', to: '/customers', icon: Users, label: 'Customers' },
   { key: 'expenses', to: '/expenses', icon: Receipt, label: 'Expenses' },
