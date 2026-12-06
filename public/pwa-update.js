@@ -7,8 +7,10 @@
 // unminified, even from inside a React effect. Keeping it outside the bundled/tree-shaken graph
 // entirely sidesteps that bug rather than fighting it.
 //
-// A new version never applies itself: the worker sits in "waiting" (see src/sw.ts, which only
-// calls self.skipWaiting() on an explicit SKIP_WAITING message) until the user taps "Update now".
+// A new version never swaps in under a screen the user is actively using: the worker sits in
+// "waiting" (see src/sw.ts, which only calls self.skipWaiting() on an explicit SKIP_WAITING message).
+// It is applied automatically at safe moments — right at app start (nothing typed yet) and when the
+// app goes to the background — otherwise the user can tap "Update now" on the banner.
 // Update checks happen on load (registration itself), whenever the tab/PWA returns to the
 // foreground, and every 30 minutes while it's open.
 (function () {
@@ -59,11 +61,23 @@
     document.body.appendChild(banner)
   }
 
+  var pendingWorker = null
+  function applyNow(worker) {
+    worker.postMessage({ type: 'SKIP_WAITING' })
+  }
+
+  // Apply a waiting update as soon as the app is backgrounded (safe: nobody is mid-form).
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden' && pendingWorker) applyNow(pendingWorker)
+  })
+
   navigator.serviceWorker
     .register('/sw.js')
     .then(function (registration) {
       if (registration.waiting && navigator.serviceWorker.controller) {
-        showUpdateBanner(registration.waiting)
+        // Found at app start: nothing has been typed yet, so swap straight away.
+        pendingWorker = registration.waiting
+        applyNow(registration.waiting)
       }
 
       registration.addEventListener('updatefound', function () {
@@ -71,6 +85,7 @@
         if (!newWorker) return
         newWorker.addEventListener('statechange', function () {
           if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            pendingWorker = newWorker
             showUpdateBanner(newWorker)
           }
         })
