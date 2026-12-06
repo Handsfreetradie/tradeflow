@@ -8,42 +8,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { BasSummary } from '@/components/reports/BasSummary'
 import { BasHistory } from '@/components/reports/BasHistory'
+import { EnquiryReport } from '@/components/reports/EnquiryReport'
 import { useJobsStore } from '@/lib/store/jobs-store'
 import { useCustomersStore } from '@/lib/store/customers-store'
 import { useInvoicesStore, invoiceTotal } from '@/lib/store/invoices-store'
 import { useExpensesStore } from '@/lib/store/expenses-store'
 import { formatCurrency } from '@/lib/utils'
-
-type RangeKey = 'month' | '30d' | 'quarter' | 'year' | 'all'
-
-const rangeLabels: Record<RangeKey, string> = {
-  month: 'This month',
-  '30d': 'Last 30 days',
-  quarter: 'This quarter',
-  year: 'This year',
-  all: 'All time',
-}
-
-function rangeStart(range: RangeKey): Date {
-  const now = new Date()
-  switch (range) {
-    case 'month':
-      return new Date(now.getFullYear(), now.getMonth(), 1)
-    case '30d': {
-      const d = new Date(now)
-      d.setDate(d.getDate() - 30)
-      return d
-    }
-    case 'quarter': {
-      const q = Math.floor(now.getMonth() / 3)
-      return new Date(now.getFullYear(), q * 3, 1)
-    }
-    case 'year':
-      return new Date(now.getFullYear(), 0, 1)
-    case 'all':
-      return new Date(2000, 0, 1)
-  }
-}
+import { rangeLabels, rangeStart, type RangeKey } from '@/lib/reportRange'
 
 const expenseCategoryColor: Record<string, string> = {
   Materials: 'hsl(221 83% 53%)',
@@ -132,6 +103,7 @@ export default function Reports() {
       <Tabs defaultValue="overview" className="no-print">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="enquiries">Enquiries</TabsTrigger>
           <TabsTrigger value="bas">BAS Summary</TabsTrigger>
           <TabsTrigger value="bas-history">BAS History</TabsTrigger>
         </TabsList>
@@ -300,6 +272,10 @@ export default function Reports() {
               </Table>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="enquiries">
+          <EnquiryReport />
         </TabsContent>
 
         <TabsContent value="bas">
