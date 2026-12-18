@@ -131,7 +131,7 @@ export default function JobDetail() {
               </Button>
             </CardHeader>
             <CardContent>
-              <LineItemsTable lineItems={job.lineItems} />
+              <LineItemsTable lineItems={job.lineItems} gstType={job.gstType} />
             </CardContent>
           </Card>
 

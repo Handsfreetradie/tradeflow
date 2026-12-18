@@ -189,6 +189,7 @@ function QuoteDetailLoaded({
       pricingType: 'Fixed Price',
       lineItems: quote.lineItems,
       quoteId: quote.id,
+      gstType: quote.gstType,
     })
     await linkJob(quote.id, job.id)
     toast.success(`${quote.number} converted to job ${job.number}`)

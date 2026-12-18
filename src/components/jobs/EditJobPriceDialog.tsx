@@ -4,9 +4,11 @@ import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { GstTypeSelect } from '@/components/shared/GstTypeSelect'
+import { useBusinessSettings } from '@/lib/store/business-settings-store'
 import { useJobsStore } from '@/lib/store/jobs-store'
 import { formatMoney } from '@/lib/utils'
-import type { Job } from '@/lib/demo-data'
+import type { GstType, Job } from '@/lib/demo-data'
 
 interface Row {
   key: string
@@ -21,8 +23,10 @@ const toRows = (job: Job): Row[] =>
 /** Fix a job's price when it was entered wrong. Edits the scope-of-work lines; the contract value follows their total. */
 export function EditJobPriceDialog({ job, open, onOpenChange }: { job: Job; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { updateJobPrice } = useJobsStore()
+  const { settings: business } = useBusinessSettings()
   const [rows, setRows] = useState<Row[]>(() => toRows(job))
   const [directValue, setDirectValue] = useState(String(job.value))
+  const [gstType, setGstType] = useState<GstType>(job.gstType)
   const [saving, setSaving] = useState(false)
 
   const setRow = (key: string, patch: Partial<Row>) => setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)))
@@ -39,6 +43,7 @@ export function EditJobPriceDialog({ job, open, onOpenChange }: { job: Job; open
       await updateJobPrice(job.id, {
         lineItems: cleaned.map((r) => ({ description: r.description.trim(), qty: Number(r.qty), unitPrice: Number(r.unitPrice) })),
         value: Number(directValue) || 0,
+        gstType,
       })
       toast.success('Price updated')
       onOpenChange(false)
@@ -97,6 +102,12 @@ export function EditJobPriceDialog({ job, open, onOpenChange }: { job: Job; open
         >
           <Plus className="size-4" /> Add line
         </Button>
+
+        <div>
+          <label className="text-sm font-medium">GST</label>
+          <GstTypeSelect value={gstType} onChange={setGstType} allowInclusive={business.isGstRegistered || job.gstType === 'gst_inclusive'} />
+          <p className="mt-1 text-xs text-muted-foreground">Pick GST-free to take GST off this job. Invoices you raise from it start with the same setting.</p>
+        </div>
 
         <div className="flex justify-between border-t border-border pt-3 text-sm">
           <span className="text-muted-foreground">Contract value</span>

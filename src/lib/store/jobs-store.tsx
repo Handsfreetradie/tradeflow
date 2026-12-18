@@ -4,7 +4,7 @@ import { insertNumbered } from '@/lib/api/docNumbers'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 import { formatMoney, toDateKey } from '@/lib/utils'
-import type { CocStatus, Job, JobCheckIn, JobCost, JobNote, JobStage, JobStatus, LineItem, PricingType } from '@/lib/demo-data'
+import type { CocStatus, GstType, Job, JobCheckIn, JobCost, JobNote, JobStage, JobStatus, LineItem, PricingType } from '@/lib/demo-data'
 
 export interface NewJobStageInput {
   name: string
@@ -22,6 +22,7 @@ export interface NewJobInput {
   pricingType?: PricingType
   lineItems?: LineItem[]
   quoteId?: string
+  gstType?: GstType
   /** Profile ids of the employees to assign, or omit/empty for unassigned. */
   assigneeIds?: string[]
   /** Optional milestones — only set when the owner opts in at job creation. */
@@ -45,7 +46,7 @@ interface JobsContextValue {
   updateJobStatus: (id: string, status: JobStatus) => Promise<void>
   updateDueDate: (id: string, dueDate: string) => Promise<void>
   /** Fix a job's price: replaces the scope-of-work lines (value = their total), or sets the contract value directly when there are no lines. */
-  updateJobPrice: (id: string, input: { lineItems: { description: string; qty: number; unitPrice: number }[]; value?: number }) => Promise<void>
+  updateJobPrice: (id: string, input: { lineItems: { description: string; qty: number; unitPrice: number }[]; value?: number; gstType?: GstType }) => Promise<void>
   setAssignees: (id: string, employeeIds: string[]) => Promise<void>
   updateCoc: (id: string, patch: { cocStatus?: CocStatus; cocNumber?: string; cocIssuedDate?: string }) => Promise<void>
   addNote: (id: string, text: string) => Promise<void>
@@ -86,6 +87,7 @@ type JobRow = {
   pricing_type: string
   photos: number
   coc_status: string
+  gst_type: string
   coc_number: string | null
   coc_issued_date: string | null
   sort_order: number
@@ -149,6 +151,7 @@ function assembleJob(
     notes,
     checkIns,
     cocStatus: row.coc_status as CocStatus,
+    gstType: (row.gst_type ?? 'gst_inclusive') as GstType,
     cocNumber: row.coc_number ?? undefined,
     cocIssuedDate: row.coc_issued_date ?? undefined,
     stages,
@@ -382,6 +385,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
           pricing_type: pricingType,
           value,
           quote_id: input.quoteId ?? null,
+          gst_type: input.gstType ?? 'gst_inclusive',
           sort_order: nextSortOrder,
         })
         .select(JOB_SELECT)
@@ -456,7 +460,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const updateJobPrice = useCallback(
-    async (id: string, input: { lineItems: { description: string; qty: number; unitPrice: number }[]; value?: number }) => {
+    async (id: string, input: { lineItems: { description: string; qty: number; unitPrice: number }[]; value?: number; gstType?: GstType }) => {
       const items = input.lineItems
       const value = items.length > 0 ? items.reduce((sum, li) => sum + li.qty * li.unitPrice, 0) : (input.value ?? 0)
       const rounded = Math.round(value * 100) / 100
@@ -474,7 +478,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
         const { error: delError } = await supabase.from('job_line_items').delete().in('id', oldIds)
         if (delError) throw new Error(delError.message)
       }
-      const { error } = await supabase.from('jobs').update({ value: rounded }).eq('id', id)
+      const { error } = await supabase.from('jobs').update({ value: rounded, ...(input.gstType ? { gst_type: input.gstType } : {}) }).eq('id', id)
       if (error) throw new Error(error.message)
       await supabase.from('job_notes').insert({ job_id: id, type: 'status_change', author_name: fullName ?? 'Owner', text: `Price changed to ${formatMoney(rounded)}` })
       await refreshJob(id)

@@ -146,6 +146,8 @@ export interface Job {
   /** Certificate of Compliance for Electrical Work (NSW eCert or equivalent). Tracked manually
    * for now — see CLAUDE.md's eCert note for why this isn't a live API submission yet. */
   cocStatus: CocStatus
+  /** How GST applies to this job's price (the scope-of-work total, and the default for invoices raised from it). */
+  gstType: GstType
   cocNumber?: string
   cocIssuedDate?: string
   /** Optional milestones — empty unless the owner opted in at job creation. */

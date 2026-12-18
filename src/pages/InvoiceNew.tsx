@@ -88,8 +88,8 @@ export default function InvoiceNew() {
   const [selectedStageIds, setSelectedStageIds] = useState<string[]>([])
 
   useEffect(() => {
-    if (!businessLoading && !gstTypeTouched) setGstType(business.isGstRegistered ? 'gst_inclusive' : 'not_applicable')
-  }, [businessLoading, business.isGstRegistered, gstTypeTouched])
+    if (!businessLoading && !gstTypeTouched) setGstType(business.isGstRegistered ? (linkedJob?.gstType ?? 'gst_inclusive') : 'not_applicable')
+  }, [businessLoading, business.isGstRegistered, gstTypeTouched, linkedJob?.gstType])
 
   const claimableStages = linkedJob ? linkedJob.stages.filter((s) => s.claimAmount != null && !s.claimedInvoiceId) : []
 
