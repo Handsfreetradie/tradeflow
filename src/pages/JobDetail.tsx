@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, MapPin, CalendarDays, Phone, Mail, Send, Zap, Trash2 } from 'lucide-react'
+import { ArrowLeft, Pencil, MapPin, CalendarDays, Phone, Mail, Send, Zap, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { EditJobPriceDialog } from '@/components/jobs/EditJobPriceDialog'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -43,6 +44,7 @@ export default function JobDetail() {
   const { team } = useTeamStore()
   const [noteText, setNoteText] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [priceOpen, setPriceOpen] = useState(false)
 
   const job = id ? getJob(id) : undefined
   if (!loading && !job) return <Navigate to="/jobs" replace />
@@ -122,8 +124,11 @@ export default function JobDetail() {
            else to reach. order-none on lg+ restores normal document order for the two-column desktop layout. */}
         <div className="order-2 space-y-6 lg:order-none">
           <Card>
-            <CardHeader>
+            <CardHeader className="flex-row items-center justify-between space-y-0">
               <CardTitle>Scope of Work</CardTitle>
+              <Button variant="secondary" size="sm" onClick={() => setPriceOpen(true)}>
+                <Pencil className="size-3.5" /> Edit price
+              </Button>
             </CardHeader>
             <CardContent>
               <LineItemsTable lineItems={job.lineItems} />
@@ -313,6 +318,8 @@ export default function JobDetail() {
           </Card>
         </div>
       </div>
+
+      <EditJobPriceDialog key={priceOpen ? 'open' : 'closed'} job={job} open={priceOpen} onOpenChange={setPriceOpen} />
 
       <ConfirmDialog
         open={deleteOpen}

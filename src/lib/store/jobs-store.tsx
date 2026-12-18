@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabase'
 import { insertNumbered } from '@/lib/api/docNumbers'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
-import { toDateKey } from '@/lib/utils'
+import { formatMoney, toDateKey } from '@/lib/utils'
 import type { CocStatus, Job, JobCheckIn, JobCost, JobNote, JobStage, JobStatus, LineItem, PricingType } from '@/lib/demo-data'
 
 export interface NewJobStageInput {
@@ -44,6 +44,8 @@ interface JobsContextValue {
   addJob: (input: NewJobInput) => Promise<Job>
   updateJobStatus: (id: string, status: JobStatus) => Promise<void>
   updateDueDate: (id: string, dueDate: string) => Promise<void>
+  /** Fix a job's price: replaces the scope-of-work lines (value = their total), or sets the contract value directly when there are no lines. */
+  updateJobPrice: (id: string, input: { lineItems: { description: string; qty: number; unitPrice: number }[]; value?: number }) => Promise<void>
   setAssignees: (id: string, employeeIds: string[]) => Promise<void>
   updateCoc: (id: string, patch: { cocStatus?: CocStatus; cocNumber?: string; cocIssuedDate?: string }) => Promise<void>
   addNote: (id: string, text: string) => Promise<void>
@@ -453,6 +455,33 @@ export function JobsProvider({ children }: { children: ReactNode }) {
     setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, dueDate } : j)))
   }, [])
 
+  const updateJobPrice = useCallback(
+    async (id: string, input: { lineItems: { description: string; qty: number; unitPrice: number }[]; value?: number }) => {
+      const items = input.lineItems
+      const value = items.length > 0 ? items.reduce((sum, li) => sum + li.qty * li.unitPrice, 0) : (input.value ?? 0)
+      const rounded = Math.round(value * 100) / 100
+      const { data: oldRows, error: oldError } = await supabase.from('job_line_items').select('id').eq('job_id', id)
+      if (oldError) throw new Error(oldError.message)
+      // Add the new lines first and only then remove the old ones, so a failure part-way never leaves the job with no price.
+      if (items.length > 0) {
+        const { error: insError } = await supabase
+          .from('job_line_items')
+          .insert(items.map((li, i) => ({ job_id: id, description: li.description, qty: li.qty, unit_price: li.unitPrice, sort_order: i })))
+        if (insError) throw new Error(insError.message)
+      }
+      const oldIds = (oldRows ?? []).map((r) => r.id)
+      if (oldIds.length > 0) {
+        const { error: delError } = await supabase.from('job_line_items').delete().in('id', oldIds)
+        if (delError) throw new Error(delError.message)
+      }
+      const { error } = await supabase.from('jobs').update({ value: rounded }).eq('id', id)
+      if (error) throw new Error(error.message)
+      await supabase.from('job_notes').insert({ job_id: id, type: 'status_change', author_name: fullName ?? 'Owner', text: `Price changed to ${formatMoney(rounded)}` })
+      await refreshJob(id)
+    },
+    [fullName, refreshJob]
+  )
+
   const updateCoc = useCallback(async (id: string, patch: { cocStatus?: CocStatus; cocNumber?: string; cocIssuedDate?: string }) => {
     const { error } = await supabase
       .from('jobs')
@@ -677,6 +706,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
       addJob,
       updateJobStatus,
       updateDueDate,
+      updateJobPrice,
       setAssignees,
       updateCoc,
       addNote,
@@ -701,6 +731,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
       addJob,
       updateJobStatus,
       updateDueDate,
+      updateJobPrice,
       setAssignees,
       updateCoc,
       addNote,
