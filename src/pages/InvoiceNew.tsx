@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Plus, Tag, Trash2 } from 'lucide-react'
+import { isDiscountLine, newDiscountLine } from '@/lib/lineItems'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -126,7 +127,8 @@ export default function InvoiceNew() {
   const canSubmit =
     (usingNewCustomer ? newCustomerName.trim() : customerId) &&
     dueDate &&
-    lineItems.some((li) => li.description.trim() && li.unitPrice > 0)
+    lineItems.some((li) => li.description.trim() && li.unitPrice !== 0) &&
+    subtotal > 0
 
   const submit = async (send: boolean) => {
     if (!canSubmit || submitting) return
@@ -150,7 +152,7 @@ export default function InvoiceNew() {
         dueDate,
         notes: notes.trim(),
         paymentTerms: paymentTerms.trim(),
-        lineItems: lineItems.filter((li) => li.description.trim() && li.unitPrice > 0),
+        lineItems: lineItems.filter((li) => li.description.trim() && li.unitPrice !== 0),
         jobId: linkedJob?.id,
       })
       const claimedStageIds = selectedStageIds.filter((id) => lineItems.some((li) => li.id === `stage-claim-${id}`))
@@ -317,14 +319,25 @@ export default function InvoiceNew() {
                   }}
                   className="w-20 sm:w-16"
                 />
-                <Input
-                  type="number"
-                  min="0"
-                  value={li.unitPrice || ''}
-                  onChange={(e) => updateLine(li.id, { unitPrice: Number(e.target.value) || 0 })}
-                  placeholder="Unit $"
-                  className="flex-1 sm:w-28"
-                />
+                {isDiscountLine(li) ? (
+                  <Input
+                    type="number"
+                    min="0"
+                    value={li.unitPrice ? Math.abs(li.unitPrice) : ''}
+                    onChange={(e) => updateLine(li.id, { unitPrice: -Math.abs(Number(e.target.value) || 0) })}
+                    placeholder="Discount $"
+                    className="flex-1 border-emerald-300 sm:w-28"
+                  />
+                ) : (
+                  <Input
+                    type="number"
+                    min="0"
+                    value={li.unitPrice || ''}
+                    onChange={(e) => updateLine(li.id, { unitPrice: Number(e.target.value) || 0 })}
+                    placeholder="Unit $"
+                    className="flex-1 sm:w-28"
+                  />
+                )}
                 <Button
                   variant="ghost"
                   size="icon"
@@ -340,6 +353,10 @@ export default function InvoiceNew() {
             <Button variant="secondary" size="sm" onClick={() => setLineItems((prev) => [...prev, newLineItem()])}>
               <Plus />
               Add line
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setLineItems((prev) => [...prev, newDiscountLine()])}>
+              <Tag />
+              Add discount
             </Button>
             <AddFromCatalog onAdd={(item) => setLineItems((prev) => [...prev, { id: crypto.randomUUID(), ...item }])} />
           </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Plus, Tag, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -14,6 +14,7 @@ import { useBusinessSettings } from '@/lib/store/business-settings-store'
 import { gstComponent, gstInclusiveTotal } from '@/lib/bas'
 import type { GstType, LineItem } from '@/lib/demo-data'
 import { formatCurrency } from '@/lib/utils'
+import { isDiscountLine, newDiscountLine } from '@/lib/lineItems'
 
 let liSeq = 0
 const newLineItem = (): LineItem => ({ id: `new-${++liSeq}`, description: '', qty: 1, unitPrice: 0 })
@@ -61,7 +62,8 @@ export default function QuoteNew() {
 
   const canSubmit =
     (usingNewCustomer ? newCustomerName.trim() : customerId) &&
-    lineItems.some((li) => li.description.trim() && li.unitPrice > 0)
+    lineItems.some((li) => li.description.trim() && li.unitPrice !== 0) &&
+    subtotal > 0
 
   const submit = async (send: boolean) => {
     if (!canSubmit || submitting) return
@@ -86,7 +88,7 @@ export default function QuoteNew() {
         terms: terms.trim(),
         exclusions: exclusions.trim(),
         notes: notes.trim(),
-        lineItems: lineItems.filter((li) => li.description.trim() && li.unitPrice > 0),
+        lineItems: lineItems.filter((li) => li.description.trim() && li.unitPrice !== 0),
       })
       navigate(`/quotes/${quote.id}`, { state: { openSend: send } })
     } catch (e) {
@@ -184,14 +186,25 @@ export default function QuoteNew() {
                   }}
                   className="w-20 sm:w-16"
                 />
-                <Input
-                  type="number"
-                  min="0"
-                  value={li.unitPrice || ''}
-                  onChange={(e) => updateLine(li.id, { unitPrice: Number(e.target.value) || 0 })}
-                  placeholder="Unit $"
-                  className="flex-1 sm:w-28"
-                />
+                {isDiscountLine(li) ? (
+                  <Input
+                    type="number"
+                    min="0"
+                    value={li.unitPrice ? Math.abs(li.unitPrice) : ''}
+                    onChange={(e) => updateLine(li.id, { unitPrice: -Math.abs(Number(e.target.value) || 0) })}
+                    placeholder="Discount $"
+                    className="flex-1 border-emerald-300 sm:w-28"
+                  />
+                ) : (
+                  <Input
+                    type="number"
+                    min="0"
+                    value={li.unitPrice || ''}
+                    onChange={(e) => updateLine(li.id, { unitPrice: Number(e.target.value) || 0 })}
+                    placeholder="Unit $"
+                    className="flex-1 sm:w-28"
+                  />
+                )}
                 <Button
                   variant="ghost"
                   size="icon"
@@ -207,6 +220,10 @@ export default function QuoteNew() {
             <Button variant="secondary" size="sm" onClick={() => setLineItems((prev) => [...prev, newLineItem()])}>
               <Plus />
               Add line
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setLineItems((prev) => [...prev, newDiscountLine()])}>
+              <Tag />
+              Add discount
             </Button>
             <AddFromCatalog onAdd={(item) => setLineItems((prev) => [...prev, { id: crypto.randomUUID(), ...item }])} />
           </div>

@@ -18,6 +18,16 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | undefined>(undefined)
 
+/** Same person with the same details — only the access token differs (a routine refresh). */
+function isSameSession(a: Session | null, b: Session | null) {
+  if (!a || !b) return a === b
+  return (
+    a.user.id === b.user.id &&
+    JSON.stringify(a.user.app_metadata) === JSON.stringify(b.user.app_metadata) &&
+    JSON.stringify(a.user.user_metadata) === JSON.stringify(b.user.user_metadata)
+  )
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
@@ -29,7 +39,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
     })
     const { data: sub } = supabase.auth.onAuthStateChange((event, newSession) => {
-      setSession(newSession)
+      // Supabase re-announces the login every time the browser tab regains focus. Handing React a
+      // brand-new session object each time made every data store reload and blank the screen,
+      // wiping anything typed but not yet saved. Keep the same object unless the person changed.
+      setSession((prev) => (isSameSession(prev, newSession) ? prev : newSession))
       if (event === 'PASSWORD_RECOVERY') setIsPasswordRecovery(true)
     })
     return () => sub.subscription.unsubscribe()

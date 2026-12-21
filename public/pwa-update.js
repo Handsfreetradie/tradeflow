@@ -18,9 +18,17 @@
 
   var UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000
   var reloaded = false
+  // Set as soon as anything is typed or changed on the page. A reload would throw that away,
+  // so while this is true the update is only applied when the person taps "Update now".
+  var dirty = false
+  var userAccepted = false
+
+  document.addEventListener('input', function () { dirty = true }, true)
+  document.addEventListener('change', function () { dirty = true }, true)
 
   navigator.serviceWorker.addEventListener('controllerchange', function () {
     if (reloaded) return
+    if (dirty && !userAccepted) return
     reloaded = true
     window.location.reload()
   })
@@ -52,6 +60,7 @@
         'font:600 13px/1.4 Inter,system-ui,-apple-system,sans-serif;cursor:pointer;white-space:nowrap;'
     )
     button.addEventListener('click', function () {
+      userAccepted = true
       waitingWorker.postMessage({ type: 'SKIP_WAITING' })
       button.disabled = true
       button.textContent = 'Updating…'
@@ -66,9 +75,10 @@
     worker.postMessage({ type: 'SKIP_WAITING' })
   }
 
-  // Apply a waiting update as soon as the app is backgrounded (safe: nobody is mid-form).
+  // Apply a waiting update when the app is backgrounded — but only if nothing has been typed on the
+// page, otherwise switching tabs mid-form would reload it and lose the work.
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden' && pendingWorker) applyNow(pendingWorker)
+    if (document.visibilityState === 'hidden' && pendingWorker && !dirty) applyNow(pendingWorker)
   })
 
   navigator.serviceWorker

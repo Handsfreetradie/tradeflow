@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Plus, Tag, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -14,6 +14,7 @@ import { useBusinessSettings } from '@/lib/store/business-settings-store'
 import { gstComponent, gstInclusiveTotal } from '@/lib/bas'
 import type { GstType, Invoice, LineItem } from '@/lib/demo-data'
 import { formatCurrency } from '@/lib/utils'
+import { isDiscountLine, newDiscountLine } from '@/lib/lineItems'
 
 export default function InvoiceEdit() {
   const { id } = useParams()
@@ -48,7 +49,7 @@ function InvoiceEditForm({ invoice }: { invoice: Invoice }) {
   const updateLine = (id: string, patch: Partial<LineItem>) =>
     setLineItems((prev) => prev.map((li) => (li.id === id ? { ...li, ...patch } : li)))
 
-  const canSubmit = customerId && dueDate && lineItems.some((li) => li.description.trim() && li.unitPrice > 0)
+  const canSubmit = customerId && dueDate && lineItems.some((li) => li.description.trim() && li.unitPrice !== 0) && subtotal > 0
 
   const submit = async () => {
     if (!canSubmit || !customer) return
@@ -61,7 +62,7 @@ function InvoiceEditForm({ invoice }: { invoice: Invoice }) {
         dueDate,
         notes: notes.trim(),
         paymentTerms: paymentTerms.trim(),
-        lineItems: lineItems.filter((li) => li.description.trim() && li.unitPrice > 0),
+        lineItems: lineItems.filter((li) => li.description.trim() && li.unitPrice !== 0),
         jobId: invoice.jobId,
       }
       await updateInvoice(invoice.id, input)
@@ -147,14 +148,25 @@ function InvoiceEditForm({ invoice }: { invoice: Invoice }) {
                   }}
                   className="w-20 sm:w-16"
                 />
-                <Input
-                  type="number"
-                  min="0"
-                  value={li.unitPrice || ''}
-                  onChange={(e) => updateLine(li.id, { unitPrice: Number(e.target.value) || 0 })}
-                  placeholder="Unit $"
-                  className="flex-1 sm:w-28"
-                />
+                {isDiscountLine(li) ? (
+                  <Input
+                    type="number"
+                    min="0"
+                    value={li.unitPrice ? Math.abs(li.unitPrice) : ''}
+                    onChange={(e) => updateLine(li.id, { unitPrice: -Math.abs(Number(e.target.value) || 0) })}
+                    placeholder="Discount $"
+                    className="flex-1 border-emerald-300 sm:w-28"
+                  />
+                ) : (
+                  <Input
+                    type="number"
+                    min="0"
+                    value={li.unitPrice || ''}
+                    onChange={(e) => updateLine(li.id, { unitPrice: Number(e.target.value) || 0 })}
+                    placeholder="Unit $"
+                    className="flex-1 sm:w-28"
+                  />
+                )}
                 <Button
                   variant="ghost"
                   size="icon"
@@ -174,6 +186,10 @@ function InvoiceEditForm({ invoice }: { invoice: Invoice }) {
             >
               <Plus />
               Add line
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setLineItems((prev) => [...prev, newDiscountLine()])}>
+              <Tag />
+              Add discount
             </Button>
             <AddFromCatalog onAdd={(item) => setLineItems((prev) => [...prev, { id: crypto.randomUUID(), ...item }])} />
           </div>
