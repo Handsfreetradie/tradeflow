@@ -3,7 +3,9 @@ import { supabase } from '@/lib/supabase'
 import { insertNumbered } from '@/lib/api/docNumbers'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
+import { fetchAll, fetchAllIn, reportLoadError } from '@/lib/fetchAll'
 import { formatMoney, toDateKey } from '@/lib/utils'
+import type { Database } from '@/lib/database.types'
 import type { CocStatus, GstType, Job, JobCheckIn, JobCost, JobNote, JobStage, JobStatus, LineItem, PricingType } from '@/lib/demo-data'
 
 export interface NewJobStageInput {
@@ -159,13 +161,17 @@ function assembleJob(
   }
 }
 
+type Tables = Database['public']['Tables']
+
 const JOB_SELECT = '*, customer:customers(name,address)'
 
 async function fetchAssigneesByJob(jobIds: string[]): Promise<Map<string, { id: string; fullName: string }[]>> {
   const map = new Map<string, { id: string; fullName: string }[]>()
   if (jobIds.length === 0) return map
-  const { data } = await supabase.from('job_assignees').select('job_id, employee:profiles(id, full_name)').in('job_id', jobIds)
-  for (const row of (data ?? []) as Array<{ job_id: string; employee: { id: string; full_name: string } | null }>) {
+  const rows = await fetchAllIn<{ job_id: string; employee: { id: string; full_name: string } | null }>(jobIds, (ids, from, to) =>
+    supabase.from('job_assignees').select('job_id, employee:profiles(id, full_name)').in('job_id', ids).order('job_id').order('employee_id').range(from, to)
+  )
+  for (const row of rows) {
     if (!row.employee) continue
     const arr = map.get(row.job_id) ?? []
     arr.push({ id: row.employee.id, fullName: row.employee.full_name })
@@ -175,29 +181,31 @@ async function fetchAssigneesByJob(jobIds: string[]): Promise<Map<string, { id: 
 }
 
 async function fetchJobs(businessId: string): Promise<Job[]> {
-  const { data: jobRows, error } = await supabase.from('jobs').select(JOB_SELECT).eq('business_id', businessId).order('due_date')
-  if (error) throw new Error(error.message)
-  const rows = (jobRows ?? []) as unknown as JobRow[]
+  const rows = await fetchAll<JobRow>((from, to) =>
+    supabase.from('jobs').select(JOB_SELECT).eq('business_id', businessId).order('due_date').order('id').range(from, to)
+  )
   const jobIds = rows.map((r) => r.id)
   if (jobIds.length === 0) return []
 
-  const [{ data: lineItemRows }, { data: costRows }, { data: noteRows }, { data: checkinRows }, assigneesByJob, { data: stageRows }] = await Promise.all([
-    supabase.from('job_line_items').select('*').in('job_id', jobIds).order('sort_order'),
-    supabase.from('job_costs').select('*').in('job_id', jobIds).order('date'),
-    supabase.from('job_notes').select('*').in('job_id', jobIds).order('created_at'),
-    supabase.from('job_checkins').select('*, employee:profiles(full_name)').in('job_id', jobIds).order('check_in'),
+  const [lineItemRows, costRows, noteRows, checkinRows, assigneesByJob, stageRows] = await Promise.all([
+    fetchAllIn<Tables['job_line_items']['Row']>(jobIds, (ids, from, to) => supabase.from('job_line_items').select('*').in('job_id', ids).order('sort_order').order('id').range(from, to)),
+    fetchAllIn<Tables['job_costs']['Row']>(jobIds, (ids, from, to) => supabase.from('job_costs').select('*').in('job_id', ids).order('date').order('id').range(from, to)),
+    fetchAllIn<Tables['job_notes']['Row']>(jobIds, (ids, from, to) => supabase.from('job_notes').select('*').in('job_id', ids).order('created_at').order('id').range(from, to)),
+    fetchAllIn<unknown>(jobIds, (ids, from, to) =>
+      supabase.from('job_checkins').select('*, employee:profiles(full_name)').in('job_id', ids).order('check_in').order('id').range(from, to)
+    ),
     fetchAssigneesByJob(jobIds),
-    supabase.from('job_stages').select('*').in('job_id', jobIds).order('sort_order'),
+    fetchAllIn<StageRow>(jobIds, (ids, from, to) => supabase.from('job_stages').select('*').in('job_id', ids).order('sort_order').order('id').range(from, to)),
   ])
 
   const lineItemsByJob = new Map<string, LineItem[]>()
-  for (const li of lineItemRows ?? []) {
+  for (const li of lineItemRows) {
     const arr = lineItemsByJob.get(li.job_id) ?? []
     arr.push({ id: li.id, description: li.description, qty: li.qty, unitPrice: li.unit_price })
     lineItemsByJob.set(li.job_id, arr)
   }
   const costsByJob = new Map<string, JobCost[]>()
-  for (const c of costRows ?? []) {
+  for (const c of costRows) {
     const arr = costsByJob.get(c.job_id) ?? []
     arr.push({
       id: c.id,
@@ -219,13 +227,13 @@ async function fetchJobs(businessId: string): Promise<Job[]> {
     costsByJob.set(c.job_id, arr)
   }
   const notesByJob = new Map<string, JobNote[]>()
-  for (const n of noteRows ?? []) {
+  for (const n of noteRows) {
     const arr = notesByJob.get(n.job_id) ?? []
     arr.push({ id: n.id, type: n.type as JobNote['type'], author: n.author_name, text: n.text, timestamp: formatTimestamp(n.created_at) })
     notesByJob.set(n.job_id, arr)
   }
   const checkinsByJob = new Map<string, JobCheckIn[]>()
-  for (const ci of (checkinRows ?? []) as Array<{
+  for (const ci of checkinRows as Array<{
     id: string
     job_id: string
     employee_id: string
@@ -252,7 +260,7 @@ async function fetchJobs(businessId: string): Promise<Job[]> {
     checkinsByJob.set(ci.job_id, arr)
   }
   const stagesByJob = new Map<string, JobStage[]>()
-  for (const s of (stageRows ?? []) as StageRow[]) {
+  for (const s of stageRows) {
     const arr = stagesByJob.get(s.job_id) ?? []
     arr.push(stageFromRow(s))
     stagesByJob.set(s.job_id, arr)
@@ -289,6 +297,9 @@ export function JobsProvider({ children }: { children: ReactNode }) {
     fetchJobs(activeBusinessId)
       .then((data) => {
         if (!cancelled) setJobs(data)
+      })
+      .catch((e) => {
+        if (!cancelled) reportLoadError(e)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -500,11 +511,19 @@ export function JobsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const setAssignees = useCallback(async (id: string, employeeIds: string[]) => {
-    const { error: deleteError } = await supabase.from('job_assignees').delete().eq('job_id', id)
-    if (deleteError) throw new Error(deleteError.message)
-    if (employeeIds.length > 0) {
-      const { error: insertError } = await supabase.from('job_assignees').insert(employeeIds.map((employee_id) => ({ job_id: id, employee_id })))
+    // Only touch the people who changed — wiping and re-adding everyone could leave the job with nobody if it failed half-way.
+    const { data: currentRows, error: readError } = await supabase.from('job_assignees').select('employee_id').eq('job_id', id)
+    if (readError) throw new Error(readError.message)
+    const current = (currentRows ?? []).map((r) => r.employee_id)
+    const added = employeeIds.filter((e) => !current.includes(e))
+    const removed = current.filter((e) => !employeeIds.includes(e))
+    if (added.length > 0) {
+      const { error: insertError } = await supabase.from('job_assignees').insert(added.map((employee_id) => ({ job_id: id, employee_id })))
       if (insertError) throw new Error(insertError.message)
+    }
+    if (removed.length > 0) {
+      const { error: deleteError } = await supabase.from('job_assignees').delete().eq('job_id', id).in('employee_id', removed)
+      if (deleteError) throw new Error(deleteError.message)
     }
     const map = await fetchAssigneesByJob([id])
     const assignees = map.get(id) ?? []

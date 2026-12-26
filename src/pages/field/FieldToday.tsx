@@ -4,21 +4,15 @@ import { toast } from 'sonner'
 import { Navigation, MapPin, Bell, Phone, X, Users } from 'lucide-react'
 import { StatusBadge } from '@/components/ui/badge'
 import { useAuth } from '@/lib/auth/AuthProvider'
+import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 import { useBusinessSettings } from '@/lib/store/business-settings-store'
-import { useFieldJobsStore, type FieldCrewMember } from '@/lib/store/field-jobs-store'
+import { useFieldJobsStore, type FieldCrewMember, type FieldJob } from '@/lib/store/field-jobs-store'
 import { useOnCallStore } from '@/lib/store/on-call-store'
-import { toDateKey } from '@/lib/utils'
+import { byDateThenTime, isCarriedOver, isUnfinished } from '@/lib/fieldJobOrder'
+import { formatDate, toDateKey } from '@/lib/utils'
 import { getExistingSubscription, isPushSupported, subscribeToPush } from '@/lib/push/subscribe'
 
 const DISMISS_KEY = 'field-notif-banner-dismissed'
-
-/** Free-text scheduled times (e.g. "9:00 AM – 11:00 AM") sort by their start time; jobs with no time go last. */
-function timeSortValue(scheduledTime?: string) {
-  if (!scheduledTime) return Number.POSITIVE_INFINITY
-  const start = scheduledTime.split(/[-–—]/)[0].trim()
-  const parsed = new Date(`2000-01-01 ${start}`)
-  return Number.isNaN(parsed.getTime()) ? Number.POSITIVE_INFINITY : parsed.getTime()
-}
 
 function NotificationBanner() {
   const [visible, setVisible] = useState(false)
@@ -63,23 +57,55 @@ function NotificationBanner() {
   )
 }
 
+function dueLabel(job: FieldJob) {
+  return job.dueDate ? `Was due ${formatDate(job.dueDate, { weekday: 'short', day: 'numeric', month: 'short' })}` : 'No date set'
+}
+
+function JobRow({ job, crew, late }: { job: FieldJob; crew: FieldCrewMember[]; late?: boolean }) {
+  const navigate = useNavigate()
+  return (
+    <button
+      onClick={() => navigate(`/field/jobs/${job.id}`)}
+      className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-colors active:bg-secondary/60"
+    >
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{job.customerName || job.title}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {job.scheduledTime ? `${job.scheduledTime} · ` : ''}
+          {job.title}
+        </p>
+        <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
+          <MapPin className="size-3 shrink-0" />
+          {job.address}
+        </p>
+        {late && <p className="mt-1 text-xs font-medium text-warning">{dueLabel(job)}</p>}
+        {crew.length > 0 && (
+          <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
+            <Users className="size-3 shrink-0" />
+            With {crew.map((c) => c.fullName).join(', ')}
+          </p>
+        )}
+      </div>
+      <StatusBadge status={job.status} />
+    </button>
+  )
+}
+
 export default function FieldToday() {
   const navigate = useNavigate()
   const { session } = useAuth()
   const { jobs, loading } = useFieldJobsStore()
   const { settings } = useBusinessSettings()
+  const { activeBusinessName } = useActiveBusiness()
   const { getOnCallFor } = useOnCallStore()
   const myId = session?.user.id
 
   const todayKey = toDateKey(new Date())
-  const todaysJobs = useMemo(
-    () =>
-      jobs
-        .filter((j) => j.dueDate === todayKey)
-        .sort((a, b) => timeSortValue(a.scheduledTime) - timeSortValue(b.scheduledTime)),
-    [jobs, todayKey]
-  )
-  const nextJob = todaysJobs.find((j) => j.status !== 'Completed' && j.status !== 'Cancelled') ?? todaysJobs[0]
+  const todaysJobs = useMemo(() => jobs.filter((j) => j.dueDate === todayKey).sort(byDateThenTime), [jobs, todayKey])
+  const carriedOver = useMemo(() => jobs.filter((j) => isCarriedOver(j, todayKey)).sort(byDateThenTime), [jobs, todayKey])
+  // Whatever's already under way comes first, then today's list, then anything left over from earlier days.
+  const nextJob =
+    [...todaysJobs, ...carriedOver].find((j) => j.status === 'In Progress') ?? todaysJobs.find(isUnfinished) ?? carriedOver.find((j) => j.status !== 'On Hold') ?? todaysJobs[0]
   const onCall = getOnCallFor(todayKey)
 
   const otherCrew = (jobCrew: FieldCrewMember[]) => jobCrew.filter((c) => c.employeeId !== myId)
@@ -92,14 +118,14 @@ export default function FieldToday() {
             <img src={settings.logoUrl} alt={settings.businessName} className="h-6 w-auto object-contain" />
           </div>
         ) : (
-          <h1 className="text-xl font-semibold">{settings.businessName}</h1>
+          <h1 className="text-xl font-semibold">{activeBusinessName ?? settings.businessName}</h1>
         )}
         <p className="mt-2 text-sm text-sidebar-muted">Here's your schedule for today.</p>
 
         {nextJob && (
           <div className="mt-5 rounded-xl bg-white/10 p-4 backdrop-blur-sm">
             <p className="text-xs font-medium text-sidebar-muted">Next Job</p>
-            <p className="mt-2 text-xs text-sidebar-muted">{nextJob.scheduledTime ?? 'Anytime today'}</p>
+            <p className="mt-2 text-xs text-sidebar-muted">{isCarriedOver(nextJob, todayKey) ? dueLabel(nextJob) : (nextJob.scheduledTime ?? 'Anytime today')}</p>
             <p className="mt-1 text-base font-semibold">{nextJob.customerName || nextJob.title}</p>
             <p className="text-sm text-sidebar-muted">{nextJob.title}</p>
             {otherCrew(nextJob.crew).length > 0 && (
@@ -146,34 +172,22 @@ export default function FieldToday() {
         ) : (
           <div className="space-y-2">
             {todaysJobs.map((job) => (
-              <button
-                key={job.id}
-                onClick={() => navigate(`/field/jobs/${job.id}`)}
-                className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-colors active:bg-secondary/60"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{job.customerName || job.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {job.scheduledTime ? `${job.scheduledTime} · ` : ''}
-                    {job.title}
-                  </p>
-                  <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
-                    <MapPin className="size-3 shrink-0" />
-                    {job.address}
-                  </p>
-                  {otherCrew(job.crew).length > 0 && (
-                    <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
-                      <Users className="size-3 shrink-0" />
-                      With {otherCrew(job.crew).map((c) => c.fullName).join(', ')}
-                    </p>
-                  )}
-                </div>
-                <StatusBadge status={job.status} />
-              </button>
+              <JobRow key={job.id} job={job} crew={otherCrew(job.crew)} />
             ))}
           </div>
         )}
       </div>
+
+      {!loading && carriedOver.length > 0 && (
+        <div className="space-y-3 px-5 pb-5">
+          <p className="text-sm font-semibold">Still to finish</p>
+          <div className="space-y-2">
+            {carriedOver.map((job) => (
+              <JobRow key={job.id} job={job} crew={otherCrew(job.crew)} late />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

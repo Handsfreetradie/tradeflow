@@ -17,7 +17,7 @@ import { useTeamStore } from '@/lib/store/team-store'
 import { useBusinessSettings } from '@/lib/store/business-settings-store'
 import { gstComponent, gstInclusiveTotal } from '@/lib/bas'
 import type { GstType, Job, LineItem } from '@/lib/demo-data'
-import { formatCurrency, toDateKey } from '@/lib/utils'
+import { formatMoney, toDateKey } from '@/lib/utils'
 
 let liSeq = 0
 const newLineItem = (): LineItem => ({ id: `new-${++liSeq}`, description: '', qty: 1, unitPrice: 0 })
@@ -52,7 +52,19 @@ function labourLineItemsFromJob(job: Job, team: { id: string; fullName: string; 
   return { items, missingRateFor }
 }
 
+/** Waits for the job, its hours and earlier invoices — the form fills itself in once, from whatever is loaded at that moment. */
 export default function InvoiceNew() {
+  const [searchParams] = useSearchParams()
+  const jobId = searchParams.get('jobId')
+  const jobs = useJobsStore()
+  const invoices = useInvoicesStore()
+  const team = useTeamStore()
+  const customers = useCustomersStore()
+  if (jobId && (jobs.loading || invoices.loading || team.loading || customers.loading)) return null
+  return <InvoiceForm key={jobId ?? 'blank'} />
+}
+
+function InvoiceForm() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { invoices, addInvoice } = useInvoicesStore()
@@ -237,15 +249,15 @@ export default function InvoiceNew() {
             <div className="grid grid-cols-3 gap-3 text-sm">
               <div>
                 <p className="text-xs text-muted-foreground">Contract value</p>
-                <p className="mt-0.5 font-semibold">{formatCurrency(linkedJob!.value)}</p>
+                <p className="mt-0.5 font-semibold">{formatMoney(linkedJob!.value)}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Already claimed</p>
-                <p className="mt-0.5 font-semibold">{formatCurrency(priorClaims)}</p>
+                <p className="mt-0.5 font-semibold">{formatMoney(priorClaims)}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Remaining</p>
-                <p className="mt-0.5 font-semibold">{formatCurrency(remainingToClaim)}</p>
+                <p className="mt-0.5 font-semibold">{formatMoney(remainingToClaim)}</p>
               </div>
             </div>
             <div className="flex items-end gap-2">
@@ -261,7 +273,7 @@ export default function InvoiceNew() {
                   className="mt-1"
                 />
               </div>
-              <p className="pb-2.5 text-sm text-muted-foreground">= {formatCurrency(claimAmount)}</p>
+              <p className="pb-2.5 text-sm text-muted-foreground">= {formatMoney(claimAmount)}</p>
               <Button variant="secondary" onClick={applyProgressClaim} disabled={!claimAmount}>
                 Add as line item
               </Button>
@@ -280,7 +292,7 @@ export default function InvoiceNew() {
                       {s.name}
                       {s.status !== 'complete' && <span className="text-xs text-warning">(not marked complete)</span>}
                     </span>
-                    <span className="font-medium">{formatCurrency(s.claimAmount ?? 0)}</span>
+                    <span className="font-medium">{formatMoney(s.claimAmount ?? 0)}</span>
                   </label>
                 ))}
                 <Button variant="secondary" size="sm" onClick={applyStageClaims} disabled={selectedStageIds.length === 0}>
@@ -326,7 +338,7 @@ export default function InvoiceNew() {
                     value={li.unitPrice ? Math.abs(li.unitPrice) : ''}
                     onChange={(e) => updateLine(li.id, { unitPrice: -Math.abs(Number(e.target.value) || 0) })}
                     placeholder="Discount $"
-                    className="flex-1 border-emerald-300 sm:w-28"
+                    className="flex-1 border-success/40 sm:w-28"
                   />
                 ) : (
                   <Input
@@ -349,7 +361,7 @@ export default function InvoiceNew() {
               </div>
             </div>
           ))}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => setLineItems((prev) => [...prev, newLineItem()])}>
               <Plus />
               Add line
@@ -364,17 +376,17 @@ export default function InvoiceNew() {
           <div className="space-y-1 border-t border-border pt-3 text-sm">
             <div className="flex justify-between text-muted-foreground">
               <span>Subtotal</span>
-              <span>{formatCurrency(subtotal)}</span>
+              <span>{formatMoney(subtotal)}</span>
             </div>
             {gstType === 'gst_inclusive' && (
               <div className="flex justify-between text-muted-foreground">
                 <span>GST (10%)</span>
-                <span>{formatCurrency(gstComponent(subtotal, gstType))}</span>
+                <span>{formatMoney(gstComponent(subtotal, gstType))}</span>
               </div>
             )}
             <div className="flex justify-between text-base font-semibold">
               <span>Total</span>
-              <span>{formatCurrency(total)}</span>
+              <span>{formatMoney(total)}</span>
             </div>
           </div>
         </CardContent>

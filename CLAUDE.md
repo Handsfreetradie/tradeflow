@@ -163,6 +163,9 @@ access to and would silently return nothing.
   `p_blocked` param) that surfaces in the owner's header bell icon
   (`useNotifications()`, `src/lib/store/notifications-store.tsx`), so a job
   that can't be finished doesn't just silently sit there.
+- **Offline**: the app opens with no signal using the saved login (`savedSession()`), remembered businesses (`business-choice.ts`) and saved jobs (`src/lib/offline/`). Changes queue up and replay on reconnect. Queued start/finish actions carry the real time (`at`), and `flush.ts` corrects the session afterwards — the RPCs stamp "now", which would otherwise be the reconnect time and wreck the hours that get billed.
+- Unfinished jobs from earlier days stay on the crew's list ("Still to finish" / Today tab) — see `src/lib/fieldJobOrder.ts`.
+- **No prices, ever**: read stages from `job_stages_field_view`, never `job_stages` with `*` (it has `claim_amount`).
 - **Job photos**: same `JobPhotosCard` component as the owner side
   (`src/components/jobs/JobPhotosCard.tsx`), reused as-is.
 - Employee-only operational data (check-ins, notes here, photos) —
@@ -170,11 +173,15 @@ access to and would silently return nothing.
 
 ## Architecture Rules
 - `src/components/ui/*` = design-system primitives. Reuse these — never invent a one-off styled element in a page.
-- `src/components/layout/*` = AppShell, Sidebar, Header, BottomNav, PlaceholderPage (owner desktop shell).
+- `src/components/layout/*` = AppShell, Sidebar, Header, GlobalSearch (⌘K), BottomNav, PageFrame, ErrorBoundary (owner desktop shell).
+- **App start-up is split up**: `App.tsx` loads customer links (`/i/`, `/q/`), `OwnerApp.tsx` and `EmployeeApp.tsx` separately, and every page is loaded on first open via `lazyPage()`. Add new pages the same way so customers opening an invoice don't download the whole app.
 - `src/components/field/*` = FieldShell (employee mobile shell).
 - `src/components/jobs/*` = job-detail composed cards: JobCostingCard, JobCheckInCard, JobWorkflow, ProgressClaimsCard, CertificateOfComplianceCard, JobPhotosCard.
 - `src/components/dashboard/*` = dashboard-specific composed components.
-- `src/lib/demo-data.ts` = **type definitions only now** (`Job`, `Customer`, `Invoice`, etc.) plus a couple of static display constants (`businessName` fallback, `recentActivity` — the dashboard activity feed is still a static demo list, not wired to the real `activity_log` table; that's a known gap, not a bug). The old seed arrays (`jobs`, `customers`, `invoices`, `quotes`, `expenses`, `teamMembers`) are gone — don't try to import them, they don't exist anymore.
+- `src/lib/demo-data.ts` = **type definitions only** (`Job`, `Customer`, `Invoice`, etc.) plus a `businessName` fallback. There are no seed arrays.
+- **Loading data**: use `fetchAll` / `fetchAllIn` (`src/lib/fetchAll.ts`) for anything that can grow — Supabase silently stops at 1000 rows. Report failures with `reportLoadError`; never let a failed load look like an empty list.
+- **Invoice/quote status**: `Overdue` and `Expired` are worked out from dates in `src/lib/invoiceStatus.ts`, not stored. Use its helpers (`balanceDue`, `isOverdue`, …) rather than comparing statuses by hand.
+- CSV: `csvExport.ts` writes files, `csv.ts` reads them (imports).
 - `src/lib/store/*` = one provider+hook per domain, **all Supabase-backed, all async**: `jobs-store`, `customers-store`, `quotes-store`, `invoices-store`, `expenses-store`, `team-store` (profiles, includes `hourlyRate`), `field-jobs-store` (employee-only), `business-settings-store` (logo/name/ABN singleton row), `notifications-store` (owner-only, the bell icon), `products-store` (catalog).
 - `src/lib/api/*` = one-off request helpers that aren't a full store: `createUser`, `deleteUser` (call the edge functions), `jobPhotos` (storage helpers).
 - Money/date conventions: see "Backend" section above — same rules, now enforced with real persisted data so getting them wrong actually matters.
@@ -228,18 +235,19 @@ treat any older description of "no backend yet" or a single `assignedTo`
 field as historical, not current.
 
 **Known non-blocking issues:**
-- Production bundle is ~315 KB gzipped — fine for now, code-split later if it grows.
+- A customer invoice link loads ~91 KB gzipped plus its own page; the owner and employee apps load on top of that.
 - Calendar drag-and-drop (native HTML5 DnD) doesn't work via touch on mobile — reschedule via Job Detail's due-date field instead on a phone. No decision made yet on whether to add a touch-friendly alternative.
-- Dashboard's Recent Activity card and `recentActivity` are still static demo data, not wired to the real `activity_log` table.
-- No PWA/offline support yet (no manifest, no service worker) — on the roadmap.
+- Recent Activity is built from real sent/opened/paid/check-in dates, not the `activity_log` table.
+- `supabase/migrations/20261226_hide_stage_prices.sql` must be run by Kyle AFTER the matching app version is live. Until then employees' logins can still technically read stage claim amounts through the API.
+- Expense `amount` is ex-GST like everything else, but the old form didn't say so — older expenses may hold GST-inclusive totals (which overstates GST credits on the BAS). Fix one at a time with Edit → "already includes GST"; don't bulk-change them without Kyle checking.
 
 ## Roadmap — discussed, not started
 Prioritised list Kyle agreed on 2026-09-25, roughly in this order:
 1. **Real photo upload** — done (2026-09-24/25), see "Storage buckets" above.
 2. **Job templates** — save a job's line items as a reusable template. Not started.
 3. **Progress/partial invoicing** — done (2026-09-25), see "Progress Claims" above.
-4. **Online quote acceptance** — a public, no-login link where a customer views/accepts a quote with an e-signature. Not started; would need a public (unauthenticated) route + RLS policy scoped very narrowly (a quote-by-token lookup, not general public read access to `quotes`).
-5. **Offline access (PWA)** — manifest + service worker so the employee field view keeps working with bad reception. Not started.
+4. **Online quote acceptance** — done: `/q/:token` (`QuotePublic.tsx`).
+5. **Offline access (PWA)** — done: `src/sw.ts` + `public/pwa-update.js`; see "Employee field view".
 6. **Recurring jobs / maintenance scheduling** — e.g. auto-recreate a testing/tagging job every 6–12 months. Not started, biggest lift of the list (needs a real recurrence engine).
 
 Deliberately **not** pursuing right now (discussed and deprioritised): SMS notifications (needs Twilio/paid SMS provider), in-app card payments (needs Stripe), ServiceM8's phone system / Zapier-n8n integrations / dispatch map / Xero-MYOB sync — all bigger infra than this stage needs.

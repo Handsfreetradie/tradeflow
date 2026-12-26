@@ -351,7 +351,7 @@ export default function ProductsList() {
             Prices here are what you pay{markup > 0 ? `; ${markup}% markup (${Math.round(markupToGp(markup) * 10) / 10}% GP) is added when you quote` : ''}.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" onClick={() => navigate('/import')}>
             <Upload />
             Import from supplier CSV

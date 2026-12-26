@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
+import { PageFrame } from '@/components/layout/PageFrame'
 import { Home, Briefcase, CalendarDays, LogOut, WifiOff, RefreshCw, ArrowLeftRight } from 'lucide-react'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
@@ -26,7 +27,7 @@ export function FieldShell() {
         </div>
       )}
       <main className="flex-1 overflow-y-auto overscroll-contain pt-[env(safe-area-inset-top)] pb-[calc(5rem_+_env(safe-area-inset-bottom))]">
-        <Outlet />
+        <PageFrame />
       </main>
 
       <nav className="fixed inset-x-0 bottom-0 mx-auto flex max-w-md border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">

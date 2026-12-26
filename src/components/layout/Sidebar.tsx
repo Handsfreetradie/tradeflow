@@ -1,4 +1,4 @@
-import { Settings, ChevronsUpDown, ArrowLeftRight, SlidersHorizontal } from 'lucide-react'
+import { Settings, LogOut, ArrowLeftRight, SlidersHorizontal } from 'lucide-react'
 import { NavItem } from '@/components/ui/nav-item'
 import { LogoMark } from '@/components/shared/Logo'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -71,7 +71,7 @@ export function Sidebar() {
           <p className="truncate text-sm font-medium leading-none text-white">{displayName}</p>
           <p className="mt-1 truncate text-[11px] leading-none text-sidebar-muted">{settings.businessName}</p>
         </div>
-        <ChevronsUpDown className="size-3.5 shrink-0 text-sidebar-muted" />
+        <LogOut className="size-3.5 shrink-0 text-sidebar-muted" />
       </button>
     </aside>
   )

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { AlertTriangle, Landmark, Paperclip, Plus, Receipt, Search, Trash2 } from 'lucide-react'
+import { AlertTriangle, Landmark, Paperclip, Pencil, Plus, Receipt, Search, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
@@ -15,7 +15,7 @@ import { BankFlagsCard } from '@/components/expenses/BankFlagsCard'
 import { useExpensesStore } from '@/lib/store/expenses-store'
 import { useJobsStore } from '@/lib/store/jobs-store'
 import type { ExpenseCategory } from '@/lib/demo-data'
-import { formatCurrency, formatDate } from '@/lib/utils'
+import { formatCurrency, formatDate, formatMoney } from '@/lib/utils'
 import { getReceiptUrl } from '@/lib/api/receipts'
 
 const categories: (ExpenseCategory | 'All')[] = [
@@ -122,7 +122,7 @@ export default function ExpensesList() {
                   <TableHead className="hidden md:table-cell">Category</TableHead>
                   <TableHead className="hidden lg:table-cell">Job</TableHead>
                   <TableHead className="hidden sm:table-cell">Date</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead>Amount (ex GST)</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
@@ -133,7 +133,9 @@ export default function ExpensesList() {
                     <TableRow key={expense.id}>
                       <TableCell>
                         <p className="flex items-center gap-1.5 font-medium">
-                          {expense.description}
+                          <button onClick={() => navigate(`/expenses/${expense.id}/edit`)} className="text-left hover:text-primary hover:underline">
+                            {expense.description}
+                          </button>
                           {expense.receiptStoragePath ? (
                             <button
                               onClick={() => openReceipt(expense.receiptStoragePath!)}
@@ -143,9 +145,13 @@ export default function ExpensesList() {
                               <Paperclip className="size-3.5" />
                             </button>
                           ) : (
-                            <span title="No receipt attached — excluded from BAS GST claims until added">
+                            <button
+                              onClick={() => navigate(`/expenses/${expense.id}/edit`)}
+                              title="No receipt, so its GST isn't claimed on your BAS. Click to add one."
+                              aria-label="Add a receipt"
+                            >
                               <AlertTriangle className="size-3.5 text-warning" />
-                            </span>
+                            </button>
                           )}
                         </p>
                         <p className="text-xs text-muted-foreground">{expense.supplier ?? '—'}</p>
@@ -163,9 +169,12 @@ export default function ExpensesList() {
                         )}
                       </TableCell>
                       <TableCell className="hidden text-muted-foreground sm:table-cell">{formatDate(expense.date)}</TableCell>
-                      <TableCell className="font-medium">{formatCurrency(expense.amount)}</TableCell>
-                      <TableCell>
-                        <Button variant="ghost" size="icon" onClick={() => setDeleteTargetId(expense.id)}>
+                      <TableCell className="font-medium">{formatMoney(expense.amount)}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Button variant="ghost" size="icon" aria-label="Edit expense" onClick={() => navigate(`/expenses/${expense.id}/edit`)}>
+                          <Pencil className="text-muted-foreground" />
+                        </Button>
+                        <Button variant="ghost" size="icon" aria-label="Delete expense" onClick={() => setDeleteTargetId(expense.id)}>
                           <Trash2 className="text-muted-foreground" />
                         </Button>
                       </TableCell>

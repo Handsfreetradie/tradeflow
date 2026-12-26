@@ -52,7 +52,7 @@ export function CashFlowCard() {
 
   return (
     <Card className="flex-1">
-      <CardHeader className="flex-row items-center justify-between gap-4 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3 space-y-0">
         <div>
           <CardTitle>Cash Flow</CardTitle>
           <div className="mt-1.5 flex items-center gap-3 text-xs text-muted-foreground">

@@ -13,10 +13,10 @@ import { JobPhotosCard } from '@/components/jobs/JobPhotosCard'
 import { FieldMaterialsCard } from '@/components/field/FieldMaterials'
 import { JobDocumentsCard } from '@/components/jobs/JobDocumentsCard'
 import { useAuth } from '@/lib/auth/AuthProvider'
-import { useFieldJobsStore, type NewFieldJobCostInput } from '@/lib/store/field-jobs-store'
+import { useFieldJobsStore, type FieldJobStage, type NewFieldJobCostInput } from '@/lib/store/field-jobs-store'
 import { jobCostCategoryFor, scanReceipt, uploadJobCostReceipt } from '@/lib/api/receipts'
 import { formatDate } from '@/lib/utils'
-import type { JobCheckIn, JobStage } from '@/lib/demo-data'
+import type { JobCheckIn } from '@/lib/demo-data'
 
 const MAX_RECEIPT_BYTES = 8 * 1024 * 1024
 
@@ -34,7 +34,7 @@ function FieldStageRow({
   onUpdate,
 }: {
   jobId: string
-  stage: JobStage
+  stage: FieldJobStage
   onUpdate: (stageId: string, jobId: string, patch: { complete?: boolean; notes?: string }) => Promise<void>
 }) {
   const [notes, setNotes] = useState(stage.notes)
@@ -416,8 +416,12 @@ export default function FieldJobDetail() {
 
   const submitNote = async () => {
     if (!noteText.trim()) return
-    await addNote(job.id, noteText.trim())
-    setNoteText('')
+    try {
+      await addNote(job.id, noteText.trim())
+      setNoteText('')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save your note')
+    }
   }
 
   const handleLeave = async () => {

@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 import { STATUS_COLOR, STATUS_LABEL, STATUS_ORDER, fetchEnquiries, isOpen, type Enquiry } from '@/lib/enquiries'
-import { rangeLabels, rangeStart, type RangeKey } from '@/lib/reportRange'
+import { rangeBounds, rangeLabels, type RangeKey } from '@/lib/reportRange'
 
 const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` : '–')
 
@@ -36,8 +36,8 @@ export function EnquiryReport() {
     }
   }, [activeBusinessId])
 
-  const start = useMemo(() => rangeStart(range), [range])
-  const inRange = useMemo(() => rows.filter((e) => new Date(e.created_at) >= start), [rows, start])
+  const { start, end } = useMemo(() => rangeBounds(range), [range])
+  const inRange = useMemo(() => rows.filter((e) => new Date(e.created_at) >= start && new Date(e.created_at) < end), [rows, start, end])
 
   const stats = useMemo(() => {
     const count = (s: Enquiry['status']) => inRange.filter((e) => e.status === s).length

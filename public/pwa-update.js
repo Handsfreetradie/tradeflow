@@ -15,6 +15,8 @@
 // foreground, and every 30 minutes while it's open.
 (function () {
   if (!('serviceWorker' in navigator)) return
+  // A customer opening an invoice or quote link shouldn't have the whole app installed on their phone.
+  if (/^\/[iq]\//.test(window.location.pathname)) return
 
   var UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000
   var reloaded = false

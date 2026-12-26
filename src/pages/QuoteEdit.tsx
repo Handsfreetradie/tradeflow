@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Plus, Trash2, Tag } from 'lucide-react'
+import { isDiscountLine, newDiscountLine } from '@/lib/lineItems'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -13,7 +14,7 @@ import { useCustomersStore } from '@/lib/store/customers-store'
 import { useBusinessSettings } from '@/lib/store/business-settings-store'
 import { gstComponent, gstInclusiveTotal } from '@/lib/bas'
 import type { GstType, LineItem, Quote } from '@/lib/demo-data'
-import { formatCurrency } from '@/lib/utils'
+import { formatMoney } from '@/lib/utils'
 
 export default function QuoteEdit() {
   const { id } = useParams()
@@ -48,7 +49,7 @@ function QuoteEditForm({ quote }: { quote: Quote }) {
   const updateLine = (id: string, patch: Partial<LineItem>) =>
     setLineItems((prev) => prev.map((li) => (li.id === id ? { ...li, ...patch } : li)))
 
-  const canSubmit = customerId && lineItems.some((li) => li.description.trim() && li.unitPrice > 0)
+  const canSubmit = customerId && lineItems.some((li) => li.description.trim() && li.unitPrice !== 0) && subtotal > 0
 
   const submit = async () => {
     if (!canSubmit) return
@@ -61,7 +62,7 @@ function QuoteEditForm({ quote }: { quote: Quote }) {
         terms: terms.trim(),
         exclusions: exclusions.trim(),
         notes: notes.trim(),
-        lineItems: lineItems.filter((li) => li.description.trim() && li.unitPrice > 0),
+        lineItems: lineItems.filter((li) => li.description.trim() && li.unitPrice !== 0),
       })
       toast.success('Quote updated')
       navigate(`/quotes/${quote.id}`)
@@ -145,14 +146,25 @@ function QuoteEditForm({ quote }: { quote: Quote }) {
                   }}
                   className="w-20 sm:w-16"
                 />
-                <Input
-                  type="number"
-                  min="0"
-                  value={li.unitPrice || ''}
-                  onChange={(e) => updateLine(li.id, { unitPrice: Number(e.target.value) || 0 })}
-                  placeholder="Unit $"
-                  className="flex-1 sm:w-28"
-                />
+                {isDiscountLine(li) ? (
+                  <Input
+                    type="number"
+                    min="0"
+                    value={li.unitPrice ? Math.abs(li.unitPrice) : ''}
+                    onChange={(e) => updateLine(li.id, { unitPrice: -Math.abs(Number(e.target.value) || 0) })}
+                    placeholder="Discount $"
+                    className="flex-1 border-success/40 sm:w-28"
+                  />
+                ) : (
+                  <Input
+                    type="number"
+                    min="0"
+                    value={li.unitPrice || ''}
+                    onChange={(e) => updateLine(li.id, { unitPrice: Number(e.target.value) || 0 })}
+                    placeholder="Unit $"
+                    className="flex-1 sm:w-28"
+                  />
+                )}
                 <Button
                   variant="ghost"
                   size="icon"
@@ -164,7 +176,7 @@ function QuoteEditForm({ quote }: { quote: Quote }) {
               </div>
             </div>
           ))}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
               size="sm"
@@ -173,23 +185,27 @@ function QuoteEditForm({ quote }: { quote: Quote }) {
               <Plus />
               Add line
             </Button>
+            <Button variant="secondary" size="sm" onClick={() => setLineItems((prev) => [...prev, newDiscountLine()])}>
+              <Tag />
+              Add discount
+            </Button>
             <AddFromCatalog onAdd={(item) => setLineItems((prev) => [...prev, { id: crypto.randomUUID(), ...item }])} />
           </div>
 
           <div className="space-y-1 border-t border-border pt-3 text-sm">
             <div className="flex justify-between text-muted-foreground">
               <span>Subtotal</span>
-              <span>{formatCurrency(subtotal)}</span>
+              <span>{formatMoney(subtotal)}</span>
             </div>
             {gstType === 'gst_inclusive' && (
               <div className="flex justify-between text-muted-foreground">
                 <span>GST (10%)</span>
-                <span>{formatCurrency(gstComponent(subtotal, gstType))}</span>
+                <span>{formatMoney(gstComponent(subtotal, gstType))}</span>
               </div>
             )}
             <div className="flex justify-between text-base font-semibold">
               <span>Total</span>
-              <span>{formatCurrency(total)}</span>
+              <span>{formatMoney(total)}</span>
             </div>
           </div>
         </CardContent>

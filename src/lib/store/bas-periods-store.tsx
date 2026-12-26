@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
+import { reportLoadError } from '@/lib/fetchAll'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 import { quarterFromDate, type BasQuarter } from '@/lib/bas'
@@ -51,8 +52,9 @@ export function BasPeriodsProvider({ children }: { children: ReactNode }) {
       .from('bas_periods')
       .select('year, quarter_index, lodged_at, g1, one_a, one_b, net_gst')
       .eq('business_id', activeBusinessId)
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (cancelled) return
+        if (error) reportLoadError(error)
         if (data) {
           setLodgedPeriods(
             data.map((r) => ({

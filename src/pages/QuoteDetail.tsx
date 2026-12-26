@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, Briefcase, Send, Check, X, Link as LinkIcon, Eye, Download, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeft, Briefcase, Copy, Send, Check, X, Link as LinkIcon, Eye, Download, Pencil, Trash2 } from 'lucide-react'
 import { LogoMark } from '@/components/shared/Logo'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -141,6 +141,7 @@ function QuoteDetailLoaded({
   const navigate = useNavigate()
   const location = useLocation()
   const { addJob } = useJobsStore()
+  const { addQuote } = useQuotesStore()
   const { getCustomer } = useCustomersStore()
   const { settings: business } = useBusinessSettings()
 
@@ -148,6 +149,8 @@ function QuoteDetailLoaded({
   const [exclusions, setExclusions] = useState(quote.exclusions)
   const [notes, setNotes] = useState(quote.notes)
   const [saving, setSaving] = useState(false)
+  const [working, setWorking] = useState(false)
+  const [followUp, setFollowUp] = useState(false)
   // "Save & send" on the new-document page lands here with the send window already open.
   const [sendOpen, setSendOpen] = useState(() => (location.state as { openSend?: boolean } | null)?.openSend === true)
   const [previewing, setPreviewing] = useState(false)
@@ -178,22 +181,60 @@ function QuoteDetailLoaded({
   const expiryDate = new Date(quote.date)
   expiryDate.setDate(expiryDate.getDate() + quote.validityDays)
 
+  const setStatus = async (status: 'Accepted' | 'Declined') => {
+    try {
+      await updateStatus(quote.id, status)
+      toast.success(`${quote.number} marked as ${status.toLowerCase()}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not update the quote')
+    }
+  }
+
   const convertToJob = async () => {
-    if (!customer) return
-    const job = await addJob({
-      title: `Job for ${quote.number}`,
-      customerId: quote.customerId,
-      customer: quote.customer,
-      address: customer.address,
-      dueDate: toDateKey(new Date()),
-      pricingType: 'Fixed Price',
-      lineItems: quote.lineItems,
-      quoteId: quote.id,
-      gstType: quote.gstType,
-    })
-    await linkJob(quote.id, job.id)
-    toast.success(`${quote.number} converted to job ${job.number}`)
-    navigate(`/jobs/${job.id}`)
+    if (working) return
+    setWorking(true)
+    try {
+      const job = await addJob({
+        title: `Job for ${quote.number}`,
+        customerId: quote.customerId,
+        customer: quote.customer,
+        address: customer?.address,
+        dueDate: toDateKey(new Date()),
+        pricingType: 'Fixed Price',
+        lineItems: quote.lineItems,
+        quoteId: quote.id,
+        gstType: quote.gstType,
+      })
+      await linkJob(quote.id, job.id)
+      toast.success(`${quote.number} converted to job ${job.number}`)
+      navigate(`/jobs/${job.id}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not create the job')
+      setWorking(false)
+    }
+  }
+
+  const duplicate = async () => {
+    if (working) return
+    setWorking(true)
+    try {
+      const copy = await addQuote({
+        customerId: quote.customerId,
+        customer: quote.customer,
+        gstType: quote.gstType,
+        validityDays: quote.validityDays,
+        terms: quote.terms,
+        exclusions: quote.exclusions,
+        notes: quote.notes,
+        lineItems: quote.lineItems,
+      })
+      toast.success(`Copied to ${copy.number} — change whatever you need`)
+      navigate(`/quotes/${copy.id}/edit`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not copy the quote')
+    } finally {
+      setWorking(false)
+    }
   }
 
   const shareUrl = `${window.location.origin}/q/${quote.shareToken}`
@@ -204,10 +245,18 @@ function QuoteDetailLoaded({
     toast.success('Link copied')
   }
 
-  const mailtoFallbackUrl = `mailto:${customer?.email ?? ''}?subject=${encodeURIComponent(
-    `Quote ${quote.number} from ${business.businessName}`
-  )}&body=${encodeURIComponent(
-    `Hi ${customer?.contact ?? quote.customer},\n\nHere's your quote ${quote.number} for ${formatMoney(quoteTotal)}.\n\nView and respond: ${shareUrl}\n\nThanks,\n${business.businessName}`
+  const emailSubject = followUp ? `Following up on quote ${quote.number}` : `Quote ${quote.number} from ${business.businessName}`
+  const emailMessage = (link: string) => {
+    const greeting = `Hi ${customer?.contact || quote.customer},`
+    const signOff = `Thanks,\n${business.businessName}`
+    return followUp
+      ? `${greeting}\n\nJust following up on quote ${quote.number} for ${formatMoney(quoteTotal)}. Did you have any questions, or anything you'd like changed?\n\nYou can view it and accept online:\n${link}\n\n${signOff}`
+      : `${greeting}\n\nHere's your quote ${quote.number} for ${formatMoney(quoteTotal)} — see the attached PDF.\n\nYou can also view and respond online:\n${link}\n\n${signOff}`
+  }
+
+  // Opens in the owner's own email app, which can't attach the PDF for them.
+  const mailtoFallbackUrl = `mailto:${customer?.email ?? ''}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(
+    emailMessage(shareUrl).replace(' — see the attached PDF', '')
   )}`
 
   const handleSent = async () => {
@@ -277,28 +326,38 @@ function QuoteDetailLoaded({
             <Download />
             {downloading ? 'Preparing…' : 'Download'}
           </Button>
-          <Button variant="secondary" onClick={() => setSendOpen(true)}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setFollowUp(quote.status === 'Sent')
+              setSendOpen(true)
+            }}
+          >
             <Send />
-            {quote.status === 'Draft' ? 'Send quote' : 'Email quote'}
+            {quote.status === 'Draft' ? 'Send quote' : quote.status === 'Sent' ? 'Follow up' : 'Email quote'}
+          </Button>
+          <Button variant="secondary" disabled={working} onClick={duplicate}>
+            <Copy />
+            Duplicate
           </Button>
           <Button variant="secondary" onClick={() => setDeleteOpen(true)}>
             <Trash2 />
             Delete
           </Button>
-          {quote.status === 'Sent' && (
+          {(quote.status === 'Sent' || quote.status === 'Expired') && (
             <>
-              <Button variant="secondary" onClick={() => updateStatus(quote.id, 'Declined')}>
+              <Button variant="secondary" onClick={() => setStatus('Declined')}>
                 <X />
                 Mark declined
               </Button>
-              <Button onClick={() => updateStatus(quote.id, 'Accepted')}>
+              <Button onClick={() => setStatus('Accepted')}>
                 <Check />
                 Mark accepted
               </Button>
             </>
           )}
           {quote.status === 'Accepted' && !quote.jobId && (
-            <Button onClick={convertToJob}>
+            <Button onClick={convertToJob} disabled={working}>
               <Briefcase />
               Convert to job
             </Button>
@@ -414,8 +473,8 @@ function QuoteDetailLoaded({
         onOpenChange={setSendOpen}
         to={customer?.email ?? ''}
         fromName={business.businessName}
-        defaultSubject={`Quote ${quote.number} from ${business.businessName}`}
-        defaultMessage={`Hi ${customer?.contact ?? quote.customer},\n\nHere's your quote ${quote.number} for ${formatMoney(quoteTotal)} — see the attached PDF.\n\nYou can also view and respond online:\n{{link}}\n\nThanks,\n${business.businessName}`}
+        defaultSubject={emailSubject}
+        defaultMessage={emailMessage('{{link}}')}
         mailtoFallbackUrl={mailtoFallbackUrl}
         linkUrl={shareUrl}
         linkText="Click here"

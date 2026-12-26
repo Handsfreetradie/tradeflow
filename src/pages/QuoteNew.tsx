@@ -13,7 +13,7 @@ import { useCustomersStore } from '@/lib/store/customers-store'
 import { useBusinessSettings } from '@/lib/store/business-settings-store'
 import { gstComponent, gstInclusiveTotal } from '@/lib/bas'
 import type { GstType, LineItem } from '@/lib/demo-data'
-import { formatCurrency } from '@/lib/utils'
+import { formatMoney } from '@/lib/utils'
 import { isDiscountLine, newDiscountLine } from '@/lib/lineItems'
 
 let liSeq = 0
@@ -193,7 +193,7 @@ export default function QuoteNew() {
                     value={li.unitPrice ? Math.abs(li.unitPrice) : ''}
                     onChange={(e) => updateLine(li.id, { unitPrice: -Math.abs(Number(e.target.value) || 0) })}
                     placeholder="Discount $"
-                    className="flex-1 border-emerald-300 sm:w-28"
+                    className="flex-1 border-success/40 sm:w-28"
                   />
                 ) : (
                   <Input
@@ -216,7 +216,7 @@ export default function QuoteNew() {
               </div>
             </div>
           ))}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => setLineItems((prev) => [...prev, newLineItem()])}>
               <Plus />
               Add line
@@ -231,17 +231,17 @@ export default function QuoteNew() {
           <div className="space-y-1 border-t border-border pt-3 text-sm">
             <div className="flex justify-between text-muted-foreground">
               <span>Subtotal</span>
-              <span>{formatCurrency(subtotal)}</span>
+              <span>{formatMoney(subtotal)}</span>
             </div>
             {gstType === 'gst_inclusive' && (
               <div className="flex justify-between text-muted-foreground">
                 <span>GST (10%)</span>
-                <span>{formatCurrency(gstComponent(subtotal, gstType))}</span>
+                <span>{formatMoney(gstComponent(subtotal, gstType))}</span>
               </div>
             )}
             <div className="flex justify-between text-base font-semibold">
               <span>Total</span>
-              <span>{formatCurrency(total)}</span>
+              <span>{formatMoney(total)}</span>
             </div>
           </div>
         </CardContent>

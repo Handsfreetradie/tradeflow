@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, Mail, Phone, MapPin, Plus, Pencil, Trash2, Briefcase, FileSpreadsheet, FileText, ChevronRight } from 'lucide-react'
+import { ArrowLeft, Plus, Pencil, Trash2, Briefcase, FileSpreadsheet, FileText, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { EmailLink, MapLink, PhoneLink } from '@/components/shared/ContactLinks'
 import { useCustomersStore } from '@/lib/store/customers-store'
 import { useJobsStore } from '@/lib/store/jobs-store'
 import { useQuotesStore, quoteTotal } from '@/lib/store/quotes-store'
@@ -104,7 +105,7 @@ export default function CustomerDetail() {
             <p className="text-sm text-muted-foreground">{customer.contact}</p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={openEdit}>
             <Pencil />
             Edit details
@@ -247,19 +248,11 @@ export default function CustomerDetail() {
             <CardHeader>
               <CardTitle>Contact</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2.5 text-sm text-muted-foreground">
-              <p className="flex items-center gap-2">
-                <Phone className="size-3.5 shrink-0" />
-                {customer.phone}
-              </p>
-              <p className="flex items-center gap-2">
-                <Mail className="size-3.5 shrink-0" />
-                {customer.email}
-              </p>
-              <p className="flex items-center gap-2">
-                <MapPin className="size-3.5 shrink-0" />
-                {customer.address}
-              </p>
+            <CardContent className="space-y-2.5">
+              <PhoneLink phone={customer.phone} />
+              <EmailLink email={customer.email} />
+              <MapLink address={customer.address} />
+              {!customer.phone && !customer.email && !customer.address && <p className="text-sm text-muted-foreground">No contact details yet.</p>}
             </CardContent>
           </Card>
 

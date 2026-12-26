@@ -2839,6 +2839,20 @@ export type Database = {
           },
         ]
       }
+      job_stages_field_view: {
+        Row: {
+          completed_at: string | null
+          id: string | null
+          job_id: string | null
+          name: string | null
+          notes: string | null
+          sort_order: number | null
+          status: string | null
+          target_date: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
       jobs_field_view: {
         Row: {
           address: string | null

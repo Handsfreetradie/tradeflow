@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ArrowUpDown, Briefcase, GripVertical, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -20,8 +20,9 @@ const statusFilters: (JobStatus | 'All')[] = ['All', 'Scheduled', 'In Progress',
 export default function JobsList() {
   const { jobs, reorderJobs } = useJobsStore()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<JobStatus | 'All'>('All')
+  const [status, setStatus] = useState<JobStatus | 'All'>(() => statusFilters.find((s) => s === searchParams.get('status')) ?? 'All')
   const [sortKey, setSortKey] = useState<SortKey>('custom')
   const [sortAsc, setSortAsc] = useState(true)
   const [draggingId, setDraggingId] = useState<string | null>(null)

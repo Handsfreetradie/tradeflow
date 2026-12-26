@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { LineItemsTable } from '@/components/shared/LineItemsTable'
 import { LogoMark } from '@/components/shared/Logo'
+import { PublicLoadError } from '@/components/shared/PublicLoadError'
+import { Toaster } from '@/components/ui/toaster'
 import { supabase } from '@/lib/supabase'
 import type { GstType } from '@/lib/demo-data'
 import { formatDate } from '@/lib/utils'
@@ -43,6 +45,7 @@ export default function QuotePublic() {
   const [lineItems, setLineItems] = useState<PublicLineItem[]>([])
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [responding, setResponding] = useState(false)
 
   const load = () => {
@@ -51,6 +54,11 @@ export default function QuotePublic() {
       supabase.rpc('get_public_quote', { p_token: token }),
       supabase.rpc('get_public_quote_line_items', { p_token: token }),
     ]).then(([qRes, liRes]) => {
+      if (qRes.error || liRes.error) {
+        setFailed(true)
+        setLoading(false)
+        return
+      }
       const row = qRes.data?.[0]
       if (!row) {
         setNotFound(true)
@@ -78,12 +86,15 @@ export default function QuotePublic() {
       })
       setLineItems((liRes.data ?? []).map((li) => ({ id: li.id, description: li.description, qty: li.qty, unitPrice: li.unit_price })))
       setLoading(false)
+    }).catch(() => {
+      setFailed(true)
+      setLoading(false)
     })
   }
 
   useEffect(() => {
     if (!token) return
-    supabase.rpc('mark_quote_viewed', { p_token: token }).then(() => load())
+    supabase.rpc('mark_quote_viewed', { p_token: token }).then(load, load)
   }, [token])
 
   const respond = async (accept: boolean) => {
@@ -102,6 +113,8 @@ export default function QuotePublic() {
     return <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">Loading…</div>
   }
 
+  if (failed) return <PublicLoadError what="quote" />
+
   if (notFound || !quote) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-background p-6 text-center">
@@ -116,7 +129,8 @@ export default function QuotePublic() {
   expiryDate.setDate(expiryDate.getDate() + quote.validityDays)
 
   return (
-    <div className="min-h-screen bg-background p-6">
+    <div className="min-h-screen bg-background p-3 sm:p-6">
+      <Toaster />
       <div className="mx-auto max-w-2xl space-y-4">
         {quote.status === 'Sent' && (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-white p-4 shadow-subtle sm:flex-row sm:justify-between">
@@ -145,7 +159,7 @@ export default function QuotePublic() {
         )}
 
         <div className="overflow-hidden rounded-xl border border-border bg-white shadow-subtle">
-          <div className="space-y-8 p-8">
+          <div className="space-y-8 p-5 sm:p-8">
             <div>
               {quote.businessLogoUrl ? (
                 <img src={quote.businessLogoUrl} alt={quote.businessName} className="size-20 rounded-lg object-contain" />

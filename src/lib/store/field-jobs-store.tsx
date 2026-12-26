@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
+import type { Database } from '@/lib/database.types'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 import { useOnline } from '@/lib/offline/online'
 import { getCachedJobs, setCachedJobs } from '@/lib/offline/db'
+import { fetchAll, fetchAllIn, reportLoadError } from '@/lib/fetchAll'
 import { enqueue, usePendingSyncCount } from '@/lib/offline/queue'
 import { flushQueue } from '@/lib/offline/flush'
 import type { JobCheckIn, JobNote, JobStage, JobStatus } from '@/lib/demo-data'
@@ -57,6 +59,8 @@ export interface JoinableJob {
   status: JobStatus
 }
 
+export type FieldJobStage = Omit<JobStage, 'claimAmount' | 'claimedInvoiceId'>
+
 export interface FieldJob {
   id: string
   number: string
@@ -73,7 +77,8 @@ export interface FieldJob {
   notes: JobNote[]
   checkIns: JobCheckIn[]
   crew: FieldCrewMember[]
-  stages: JobStage[]
+  /** Never carries claim amounts — employees don't see pricing. */
+  stages: FieldJobStage[]
 }
 
 interface FieldJobsContextValue {
@@ -104,6 +109,28 @@ function formatTimestamp(iso: string) {
   return new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
 }
 
+type Views = Database['public']['Views']
+type Tables = Database['public']['Tables']
+type JobRow = Views['jobs_field_view']['Row']
+type CustomerRow = Views['customers_field_view']['Row']
+type LineItemRow = Views['job_line_items_field_view']['Row']
+type NoteRow = Tables['job_notes']['Row']
+type CheckinRow = Tables['job_checkins']['Row']
+type StageRow = Pick<Tables['job_stages']['Row'], 'id' | 'job_id' | 'name' | 'target_date' | 'notes' | 'status' | 'completed_at' | 'sort_order'>
+
+const STAGE_COLUMNS = 'id, job_id, name, target_date, notes, status, completed_at, sort_order'
+
+/** Reads the price-free view. Falls back to the same columns on the table until 20261226_hide_stage_prices.sql has been run. */
+async function loadStages(jobIds: string[]): Promise<StageRow[]> {
+  const probe = await supabase.from('job_stages_field_view').select('id').limit(1)
+  if (probe.error && probe.error.code !== 'PGRST205' && probe.error.code !== '42P01') throw new Error(probe.error.message)
+  return fetchAllIn<StageRow>(jobIds, (ids, from, to) =>
+    probe.error
+      ? supabase.from('job_stages').select(STAGE_COLUMNS).in('job_id', ids).order('sort_order').order('id').range(from, to)
+      : supabase.from('job_stages_field_view').select(STAGE_COLUMNS).in('job_id', ids).order('sort_order').order('id').range(from, to)
+  )
+}
+
 export function FieldJobsProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth()
   const { activeBusinessId } = useActiveBusiness()
@@ -120,8 +147,9 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
     try {
       if (!navigator.onLine) throw new Error('offline')
 
-      const { data: jobRows, error } = await supabase.from('jobs_field_view').select('*').eq('business_id', activeBusinessId).order('due_date')
-      if (error) throw new Error(error.message)
+      const jobRows = await fetchAll<JobRow>((from, to) =>
+        supabase.from('jobs_field_view').select('*').eq('business_id', activeBusinessId).order('due_date').order('id').range(from, to)
+      )
       const jobIds = (jobRows ?? []).map((j) => j.id).filter((id): id is string => !!id)
       if (jobIds.length === 0) {
         setJobs([])
@@ -130,15 +158,18 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
         return
       }
 
-      const [{ data: customerRows }, { data: lineItemRows }, { data: noteRows }, { data: checkinRows }, { data: crewRows }, { data: stageRows }] =
-        await Promise.all([
-          supabase.from('customers_field_view').select('*').eq('business_id', activeBusinessId),
-          supabase.from('job_line_items_field_view').select('*').in('job_id', jobIds).order('sort_order'),
-          supabase.from('job_notes').select('*').in('job_id', jobIds).order('created_at'),
-          supabase.from('job_checkins').select('*').in('job_id', jobIds).order('check_in'),
-          supabase.rpc('get_job_crew', { p_job_ids: jobIds }),
-          supabase.from('job_stages').select('*').in('job_id', jobIds).order('sort_order'),
-        ])
+      // Any failure throws, so a half-loaded list never replaces the good copy saved for offline use.
+      const [customerRows, lineItemRows, noteRows, checkinRows, crewRows, stageRows] = await Promise.all([
+        fetchAll<CustomerRow>((from, to) => supabase.from('customers_field_view').select('*').eq('business_id', activeBusinessId).order('id').range(from, to)),
+        fetchAllIn<LineItemRow>(jobIds, (ids, from, to) => supabase.from('job_line_items_field_view').select('*').in('job_id', ids).order('sort_order').order('id').range(from, to)),
+        fetchAllIn<NoteRow>(jobIds, (ids, from, to) => supabase.from('job_notes').select('*').in('job_id', ids).order('created_at').order('id').range(from, to)),
+        fetchAllIn<CheckinRow>(jobIds, (ids, from, to) => supabase.from('job_checkins').select('*').in('job_id', ids).order('check_in').order('id').range(from, to)),
+        supabase.rpc('get_job_crew', { p_job_ids: jobIds }).then(({ data, error }) => {
+          if (error) throw new Error(error.message)
+          return data ?? []
+        }),
+        loadStages(jobIds),
+      ])
 
       const crewByJob = new Map<string, FieldCrewMember[]>()
       const crewNameById = new Map<string, string>()
@@ -179,7 +210,7 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
         })
         checkinsByJob.set(ci.job_id, arr)
       }
-      const stagesByJob = new Map<string, JobStage[]>()
+      const stagesByJob = new Map<string, FieldJobStage[]>()
       for (const s of stageRows ?? []) {
         const arr = stagesByJob.get(s.job_id) ?? []
         arr.push({
@@ -187,10 +218,8 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
           name: s.name,
           targetDate: s.target_date ?? undefined,
           notes: s.notes,
-          claimAmount: s.claim_amount ?? undefined,
-          status: s.status as JobStage['status'],
+          status: s.status as FieldJobStage['status'],
           completedAt: s.completed_at ?? undefined,
-          claimedInvoiceId: s.claimed_invoice_id ?? undefined,
           sortOrder: s.sort_order,
         })
         stagesByJob.set(s.job_id, arr)
@@ -219,9 +248,10 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
       })
       setJobs(assembled)
       await setCachedJobs(activeBusinessId, assembled)
-    } catch {
+    } catch (e) {
       const cached = await getCachedJobs(activeBusinessId)
       setJobs(cached ?? [])
+      if (navigator.onLine && !cached) reportLoadError(e)
     } finally {
       setLoading(false)
     }
@@ -259,6 +289,18 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
   const getJob = useCallback((id: string) => jobs.find((j) => j.id === id), [jobs])
   const refresh = useCallback(() => setTick((t) => t + 1), [])
 
+  /** Changes made with no signal also go into the saved copy, so reopening the app still shows them. */
+  const updateOffline = useCallback(
+    (change: (prev: FieldJob[]) => FieldJob[]) => {
+      setJobs((prev) => {
+        const next = change(prev)
+        if (activeBusinessId) setCachedJobs(activeBusinessId, next).catch((e) => console.error('Could not save offline changes', e))
+        return next
+      })
+    },
+    [activeBusinessId]
+  )
+
   const addNote = useCallback(
     async (id: string, text: string) => {
       const trimmed = text.trim()
@@ -266,7 +308,7 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
       const authorName = (session.user.user_metadata?.full_name as string) ?? 'Employee'
 
       if (!navigator.onLine) {
-        setJobs((prev) =>
+        updateOffline((prev) =>
           prev.map((j) =>
             j.id === id
               ? { ...j, notes: [...j.notes, { id: `pending-${crypto.randomUUID()}`, type: 'note', author: authorName, text: trimmed, timestamp: 'Pending sync' }] }
@@ -283,14 +325,14 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
       if (error) throw new Error(error.message)
       refresh()
     },
-    [session, refresh]
+    [session, refresh, updateOffline]
   )
 
   const startJob = useCallback(
     async (id: string) => {
       if (!navigator.onLine) {
         const nowIso = new Date().toISOString()
-        setJobs((prev) =>
+        updateOffline((prev) =>
           prev.map((j) =>
             j.id === id
               ? {
@@ -304,14 +346,14 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
               : j
           )
         )
-        await enqueue({ kind: 'start_job', jobId: id })
+        await enqueue({ kind: 'start_job', jobId: id, at: nowIso })
         return
       }
       const { error } = await supabase.rpc('employee_start_job', { p_job_id: id })
       if (error) throw new Error(error.message)
       refresh()
     },
-    [session, refresh]
+    [session, refresh, updateOffline]
   )
 
   const setJobTime = useCallback(
@@ -334,7 +376,7 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
     async (id: string, note?: string, blocked?: boolean) => {
       if (!navigator.onLine) {
         const nowIso = new Date().toISOString()
-        setJobs((prev) =>
+        updateOffline((prev) =>
           prev.map((j) => {
             if (j.id !== id) return j
             const checkIns = [...j.checkIns]
@@ -346,20 +388,20 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
             return { ...j, checkIns }
           })
         )
-        await enqueue({ kind: 'finish_job', jobId: id, note, blocked: blocked ?? false })
+        await enqueue({ kind: 'finish_job', jobId: id, note, blocked: blocked ?? false, at: nowIso })
         return
       }
       const { error } = await supabase.rpc('employee_finish_job', { p_job_id: id, p_note: note ?? undefined, p_blocked: blocked ?? false })
       if (error) throw new Error(error.message)
       refresh()
     },
-    [session, refresh]
+    [session, refresh, updateOffline]
   )
 
   const updateStage = useCallback(
     async (stageId: string, jobId: string, patch: { complete?: boolean; notes?: string }) => {
       if (!navigator.onLine) {
-        setJobs((prev) =>
+        updateOffline((prev) =>
           prev.map((j) =>
             j.id === jobId
               ? {
@@ -385,7 +427,7 @@ export function FieldJobsProvider({ children }: { children: ReactNode }) {
       if (error) throw new Error(error.message)
       refresh()
     },
-    [refresh]
+    [refresh, updateOffline]
   )
 
   const addJobCost = useCallback(async (jobId: string, input: NewFieldJobCostInput) => {

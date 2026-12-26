@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { AlertTriangle, ArrowLeft, FileText, Loader2, Receipt, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,35 +10,46 @@ import { GstTypeSelect } from '@/components/shared/GstTypeSelect'
 import { useExpensesStore } from '@/lib/store/expenses-store'
 import { useJobsStore } from '@/lib/store/jobs-store'
 import { useBasPeriodsStore } from '@/lib/store/bas-periods-store'
-import { quarterFromDate } from '@/lib/bas'
-import type { ExpenseCategory, GstType } from '@/lib/demo-data'
-import { toDateKey } from '@/lib/utils'
-import { deleteReceipt, scanReceipt, uploadReceipt } from '@/lib/api/receipts'
+import { gstComponent, quarterFromDate } from '@/lib/bas'
+import type { Expense, ExpenseCategory, GstType } from '@/lib/demo-data'
+import { cn, formatMoney, toDateKey } from '@/lib/utils'
+import { deleteReceipt, getReceiptUrl, scanReceipt, uploadReceipt } from '@/lib/api/receipts'
 import { claimEmailInvoiceReceipt, getEmailInvoiceCandidate, markEmailInvoiceCandidateAdded } from '@/lib/api/emailInvoices'
 import { getBankFlag, markBankFlagAdded } from '@/lib/api/bankStatement'
 
 const categories: ExpenseCategory[] = ['Materials', 'Fuel', 'Tools & Equipment', 'Subcontractor', 'Vehicle', 'Insurance', 'Office', 'Other']
 const MAX_RECEIPT_BYTES = 8 * 1024 * 1024
 
+/** Logs a new expense, or edits one at /expenses/:id/edit. */
 export default function ExpenseNew() {
+  const { id } = useParams()
+  const { expenses, loading } = useExpensesStore()
+  if (!id) return <ExpenseForm key="new" />
+  if (loading) return null
+  const existing = expenses.find((e) => e.id === id)
+  return existing ? <ExpenseForm key={id} existing={existing} /> : <Navigate to="/expenses" replace />
+}
+
+function ExpenseForm({ existing }: { existing?: Expense }) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const emailCandidateId = searchParams.get('emailCandidateId')
   const bankFlagId = searchParams.get('bankFlagId')
-  const { addExpense } = useExpensesStore()
+  const { addExpense, updateExpense } = useExpensesStore()
   const { jobs } = useJobsStore()
   const { isLocked } = useBasPeriodsStore()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const [description, setDescription] = useState('')
-  const [category, setCategory] = useState<ExpenseCategory>('Materials')
-  const [amount, setAmount] = useState('')
-  const [date, setDate] = useState(toDateKey(new Date()))
-  const [gstType, setGstType] = useState<GstType>('gst_inclusive')
-  const [supplier, setSupplier] = useState('')
-  const [jobId, setJobId] = useState<string>('none')
+  const [description, setDescription] = useState(existing?.description ?? '')
+  const [category, setCategory] = useState<ExpenseCategory>(existing?.category ?? 'Materials')
+  const [amount, setAmount] = useState(existing ? String(existing.amount) : '')
+  const [date, setDate] = useState(existing?.date ?? toDateKey(new Date()))
+  const [gstType, setGstType] = useState<GstType>(existing?.gstType ?? 'gst_inclusive')
+  const [supplier, setSupplier] = useState(existing?.supplier ?? '')
+  const [jobId, setJobId] = useState<string>(existing?.jobId ?? 'none')
+  const [saving, setSaving] = useState(false)
   const [scanning, setScanning] = useState(false)
-  const [receiptPath, setReceiptPath] = useState<string | null>(null)
+  const [receiptPath, setReceiptPath] = useState<string | null>(existing?.receiptStoragePath ?? null)
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null)
   const [receiptFilename, setReceiptFilename] = useState<string | null>(null)
   const [matchedPoNumber, setMatchedPoNumber] = useState<string | null>(null)
@@ -112,7 +123,15 @@ export default function ExpenseNew() {
       .catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't load that bank line"))
   }, [bankFlagId])
 
-  const canSubmit = description.trim() && Number(amount) > 0
+  // Show the photo that's already attached when editing.
+  useEffect(() => {
+    if (!existing?.receiptStoragePath) return
+    getReceiptUrl(existing.receiptStoragePath).then((url) => setReceiptPreview((prev) => prev ?? url))
+  }, [existing?.receiptStoragePath])
+
+  const canSubmit = description.trim() && Number(amount) > 0 && date && !scanning && !saving
+  const exGst = Number(amount) || 0
+  const gst = gstComponent(exGst, gstType)
 
   const handleReceiptSelected = async (file: File | undefined) => {
     if (!file) return
@@ -125,6 +144,11 @@ export default function ExpenseNew() {
     try {
       const path = await uploadReceipt(file)
       setReceiptPath(path)
+      if (existing) {
+        // The details were already checked when it was logged — don't write over them.
+        toast.success('Receipt attached — save to keep it')
+        return
+      }
       const scanned = await scanReceipt(path)
       if (scanned.supplier) setSupplier(scanned.supplier)
       if (scanned.amount) setAmount(String(scanned.amount))
@@ -147,7 +171,8 @@ export default function ExpenseNew() {
   }
 
   const removeReceipt = () => {
-    if (receiptPath) deleteReceipt(receiptPath).catch(() => {})
+    // An already-saved receipt is only deleted once the change is saved.
+    if (receiptPath && receiptPath !== existing?.receiptStoragePath) deleteReceipt(receiptPath).catch(() => {})
     setReceiptPath(null)
     setReceiptPreview(null)
     setReceiptFilename(null)
@@ -156,10 +181,8 @@ export default function ExpenseNew() {
 
   const submit = async () => {
     if (!canSubmit) return
-    if (isLocked(quarterFromDate(new Date(date)))) {
-      toast.warning("This date falls in a BAS period you've already marked as lodged — it won't count toward that quarter's set-aside total.")
-    }
-    const expense = await addExpense({
+    setSaving(true)
+    const input = {
       description: description.trim(),
       category,
       amount: Number(amount),
@@ -168,10 +191,29 @@ export default function ExpenseNew() {
       supplier: supplier.trim() || undefined,
       jobId: jobId === 'none' ? undefined : jobId,
       receiptStoragePath: receiptPath ?? undefined,
-    })
-    if (emailCandidateId) await markEmailInvoiceCandidateAdded(emailCandidateId, expense.id, matchedPoNumber)
-    if (bankFlagId) await markBankFlagAdded(bankFlagId, expense.id)
-    navigate('/expenses')
+    }
+    try {
+      if (existing) {
+        await updateExpense(existing.id, input)
+        toast.success('Expense updated')
+      } else {
+        const expense = await addExpense(input)
+        // The expense is saved by now. If ticking it off the inbox or bank list fails, say that — not "couldn't save".
+        try {
+          if (emailCandidateId) await markEmailInvoiceCandidateAdded(emailCandidateId, expense.id, matchedPoNumber)
+          if (bankFlagId) await markBankFlagAdded(bankFlagId, expense.id)
+        } catch {
+          toast.warning("Expense saved, but it may still show in the list it came from. Dismiss it there so it isn't added twice.")
+        }
+      }
+      if (isLocked(quarterFromDate(new Date(date)))) {
+        toast.warning("This date falls in a BAS period you've already marked as lodged — it won't count toward that quarter's set-aside total.")
+      }
+      navigate('/expenses')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save the expense')
+      setSaving(false)
+    }
   }
 
   return (
@@ -182,20 +224,19 @@ export default function ExpenseNew() {
       </Button>
 
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Log Expense</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{existing ? 'Edit expense' : 'Log Expense'}</h1>
         <p className="mt-1 text-sm text-muted-foreground">Track a business expense, optionally against a job.</p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Scan a receipt</CardTitle>
+          <CardTitle>{existing ? 'Receipt' : 'Scan a receipt'}</CardTitle>
         </CardHeader>
         <CardContent>
           <input
             ref={fileInputRef}
             type="file"
             accept="image/*"
-            capture="environment"
             className="hidden"
             onChange={(e) => handleReceiptSelected(e.target.files?.[0])}
           />
@@ -216,11 +257,11 @@ export default function ExpenseNew() {
                   </span>
                 ) : (
                   <span className="text-muted-foreground">
-                    {receiptFilename ? `${receiptFilename} — ` : ''}Details filled in below — check them before saving.
+                    {receiptFilename ? `${receiptFilename} — ` : ''}{existing ? 'Receipt attached.' : 'Details filled in below — check them before saving.'}
                   </span>
                 )}
               </div>
-              <Button variant="ghost" size="sm" onClick={removeReceipt} disabled={scanning}>
+              <Button variant="ghost" size="sm" aria-label="Remove receipt" onClick={removeReceipt} disabled={scanning}>
                 <X />
               </Button>
             </div>
@@ -260,10 +301,26 @@ export default function ExpenseNew() {
               </Select>
             </div>
             <div>
-              <label className="text-xs font-medium text-muted-foreground">Amount ($)</label>
+              <label className="text-xs font-medium text-muted-foreground">{gstType === 'gst_inclusive' ? 'Amount before GST ($)' : 'Amount ($)'}</label>
               <Input type="number" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" className="mt-1" />
             </div>
           </div>
+
+          {gst > 0 && (
+            <div className={cn('flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm', bankFlagId ? 'border-warning/40 bg-warning/10' : 'border-border bg-secondary/40')}>
+              <p>
+                {formatMoney(exGst)} + {formatMoney(gst)} GST = <span className="font-medium">{formatMoney(exGst + gst)} total</span>
+                <span className="block text-xs text-muted-foreground">
+                  {bankFlagId
+                    ? 'The amount came from your bank statement, so it already has GST in it. Take it off, or set GST below to GST-free if none was charged.'
+                    : 'The total should match your receipt.'}
+                </span>
+              </p>
+              <Button variant="secondary" size="sm" onClick={() => setAmount((exGst / 1.1).toFixed(2))}>
+                {formatMoney(exGst)} already includes GST
+              </Button>
+            </div>
+          )}
 
           {currency && currency !== 'AUD' && (
             <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -314,7 +371,7 @@ export default function ExpenseNew() {
           Cancel
         </Button>
         <Button disabled={!canSubmit} onClick={submit}>
-          Save expense
+          {saving ? 'Saving…' : existing ? 'Save changes' : 'Save expense'}
         </Button>
       </div>
     </div>

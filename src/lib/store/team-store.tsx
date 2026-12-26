@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
+import { reportLoadError } from '@/lib/fetchAll'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 
@@ -79,6 +80,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       .eq('business_id', activeBusinessId)
       .then(({ data, error }) => {
         if (cancelled) return
+        if (error) reportLoadError(error)
         if (!error && data) {
           setTeam(
             (data as unknown as MembershipRow[])

@@ -45,12 +45,12 @@ export function JobOverviewCard() {
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between gap-4 space-y-0">
+      <CardHeader className="flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div>
           <CardTitle>Job Overview</CardTitle>
           <p className="text-sm text-muted-foreground">Track your jobs from quote to completion.</p>
         </div>
-        <Tabs value={filter} onValueChange={(v) => setFilter(v as typeof filter)}>
+        <Tabs className="max-w-full overflow-x-auto" value={filter} onValueChange={(v) => setFilter(v as typeof filter)}>
           <TabsList>
             {filters.map((f) => (
               <TabsTrigger key={f} value={f}>
@@ -61,7 +61,7 @@ export function JobOverviewCard() {
         </Tabs>
       </CardHeader>
       <CardContent>
-        <div className="mb-4 grid grid-cols-5 gap-3 border-b border-border pb-4">
+        <div className="mb-4 grid grid-cols-3 gap-3 border-b border-border pb-4 sm:grid-cols-5">
           {[
             { label: 'Total Jobs', value: jobCounts.total },
             { label: 'In Progress', value: jobCounts.inProgress, tone: 'text-primary' },

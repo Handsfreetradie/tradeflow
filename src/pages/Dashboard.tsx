@@ -10,6 +10,7 @@ import { QuickActionsCard } from '@/components/dashboard/QuickActionsCard'
 import { EmailAlertsCard } from '@/components/dashboard/EmailAlertsCard'
 import { LowStockCard } from '@/components/dashboard/LowStockCard'
 import { UpcomingJobsCard } from '@/components/dashboard/UpcomingJobsCard'
+import { NeedsAttentionCard } from '@/components/dashboard/NeedsAttentionCard'
 import { RecentActivityCard } from '@/components/dashboard/RecentActivityCard'
 
 export default function Dashboard() {
@@ -18,9 +19,10 @@ export default function Dashboard() {
       <DashboardGreeting />
       <BasDueBanner />
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_336px]">
-        <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_336px]">
+        <div className="min-w-0 space-y-6">
           <KpiRow />
+          <NeedsAttentionCard />
           <JobOverviewCard />
           <div className="flex flex-col gap-6 lg:flex-row">
             <CashFlowCard />
@@ -33,7 +35,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <LowStockCard />
           <EmailAlertsCard />
           <UpcomingJobsCard />

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FileText, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,8 +18,9 @@ const statusFilters: (InvoiceStatus | 'All')[] = ['All', 'Draft', 'Sent', 'Parti
 export default function InvoicesList() {
   const { invoices } = useInvoicesStore()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<InvoiceStatus | 'All'>('All')
+  const [status, setStatus] = useState<InvoiceStatus | 'All'>(() => statusFilters.find((s) => s === searchParams.get('status')) ?? 'All')
 
   const filtered = useMemo(() => {
     let result = invoices

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
+import { fetchAll, reportLoadError } from '@/lib/fetchAll'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 import type { Customer } from '@/lib/demo-data'
@@ -59,15 +60,17 @@ export function CustomersProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     setLoading(true)
     setCustomers([])
-    supabase
-      .from('customers')
-      .select('*')
-      .eq('business_id', activeBusinessId)
-      .order('name')
-      .then(({ data, error }) => {
-        if (cancelled) return
-        if (!error && data) setCustomers(data.map(fromRow))
-        setLoading(false)
+    fetchAll<Customer>((from, to) =>
+      supabase.from('customers').select('*').eq('business_id', activeBusinessId).order('name').order('id').range(from, to)
+    )
+      .then((rows) => {
+        if (!cancelled) setCustomers(rows.map(fromRow))
+      })
+      .catch((e) => {
+        if (!cancelled) reportLoadError(e)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
       })
     return () => {
       cancelled = true

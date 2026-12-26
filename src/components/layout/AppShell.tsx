@@ -1,4 +1,4 @@
-import { Outlet } from "react-router-dom";
+import { PageFrame } from "@/components/layout/PageFrame";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import { BottomNav } from "@/components/layout/BottomNav";
@@ -16,7 +16,7 @@ export function AppShell() {
           <div className="flex min-w-0 flex-1 flex-col">
             <Header />
             <main className="flex-1 overflow-y-auto overscroll-contain pb-16 lg:pb-0">
-              <Outlet />
+              <PageFrame />
             </main>
           </div>
           <BottomNav />

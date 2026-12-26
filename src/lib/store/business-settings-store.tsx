@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
+import { reportLoadError } from '@/lib/fetchAll'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 
@@ -67,8 +68,10 @@ export function BusinessSettingsProvider({ children }: { children: ReactNode }) 
       .select('*')
       .eq('business_id', activeBusinessId)
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (cancelled) return
+        // Without this an invoice could go out headed "My Business" with no bank details.
+        if (error) reportLoadError(error)
         if (data) {
           businessIdRef.current = data.business_id
           setSettings({

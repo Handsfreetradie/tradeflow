@@ -7,16 +7,10 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Briefcase } from 'lucide-react'
 import { useFieldJobsStore } from '@/lib/store/field-jobs-store'
-import { toDateKey } from '@/lib/utils'
+import { byDateThenTime, isCarriedOver, isUnfinished } from '@/lib/fieldJobOrder'
+import { cn, formatDate, toDateKey } from '@/lib/utils'
 
 type Tab = 'today' | 'upcoming' | 'completed'
-
-function timeSortValue(scheduledTime?: string) {
-  if (!scheduledTime) return Number.POSITIVE_INFINITY
-  const start = scheduledTime.split(/[-–—]/)[0].trim()
-  const parsed = new Date(`2000-01-01 ${start}`)
-  return Number.isNaN(parsed.getTime()) ? Number.POSITIVE_INFINITY : parsed.getTime()
-}
 
 export default function FieldJobs() {
   const navigate = useNavigate()
@@ -28,9 +22,9 @@ export default function FieldJobs() {
   const filtered = useMemo(() => {
     let result: typeof jobs
     if (tab === 'completed') result = jobs.filter((j) => j.status === 'Completed')
-    else if (tab === 'today') result = jobs.filter((j) => j.dueDate === todayKey && j.status !== 'Completed' && j.status !== 'Cancelled')
-    else result = jobs.filter((j) => j.dueDate > todayKey && j.status !== 'Completed' && j.status !== 'Cancelled')
-    return [...result].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || timeSortValue(a.scheduledTime) - timeSortValue(b.scheduledTime))
+    else if (tab === 'today') result = jobs.filter((j) => isUnfinished(j) && j.dueDate <= todayKey)
+    else result = jobs.filter((j) => isUnfinished(j) && j.dueDate > todayKey)
+    return [...result].sort(byDateThenTime)
   }, [jobs, tab, todayKey])
 
   return (
@@ -72,6 +66,12 @@ export default function FieldJobs() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{job.customerName || job.title}</p>
                 <p className="truncate text-xs text-muted-foreground">{job.title}</p>
+                {tab !== 'completed' && job.dueDate && job.dueDate !== todayKey && (
+                  <p className={cn('mt-1 text-xs font-medium', isCarriedOver(job, todayKey) ? 'text-warning' : 'text-muted-foreground')}>
+                    {isCarriedOver(job, todayKey) ? 'Was due ' : ''}
+                    {formatDate(job.dueDate, { weekday: 'short', day: 'numeric', month: 'short' })}
+                  </p>
+                )}
                 <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
                   <MapPin className="size-3 shrink-0" />
                   {job.address}

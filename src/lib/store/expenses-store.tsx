@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
+import { fetchAll, reportLoadError } from '@/lib/fetchAll'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 import type { Expense, ExpenseCategory, GstType } from '@/lib/demo-data'
@@ -19,6 +20,7 @@ interface ExpensesContextValue {
   expenses: Expense[]
   loading: boolean
   addExpense: (input: NewExpenseInput) => Promise<Expense>
+  updateExpense: (id: string, input: NewExpenseInput) => Promise<Expense>
   deleteExpense: (id: string) => Promise<void>
 }
 
@@ -65,15 +67,17 @@ export function ExpensesProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     setLoading(true)
     setExpenses([])
-    supabase
-      .from('expenses')
-      .select('*')
-      .eq('business_id', activeBusinessId)
-      .order('date', { ascending: false })
-      .then(({ data, error }) => {
-        if (cancelled) return
-        if (!error && data) setExpenses((data as ExpenseRow[]).map(fromRow))
-        setLoading(false)
+    fetchAll<ExpenseRow>((from, to) =>
+      supabase.from('expenses').select('*').eq('business_id', activeBusinessId).order('date', { ascending: false }).order('id').range(from, to)
+    )
+      .then((rows) => {
+        if (!cancelled) setExpenses(rows.map(fromRow))
+      })
+      .catch((e) => {
+        if (!cancelled) reportLoadError(e)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
       })
     return () => {
       cancelled = true
@@ -102,6 +106,33 @@ export function ExpensesProvider({ children }: { children: ReactNode }) {
     return created
   }, [activeBusinessId])
 
+  const updateExpense = useCallback(
+    async (id: string, input: NewExpenseInput) => {
+      const { data: row, error } = await supabase
+        .from('expenses')
+        .update({
+          description: input.description,
+          category: input.category,
+          amount: input.amount,
+          date: input.date,
+          gst_type: input.gstType,
+          job_id: input.jobId ?? null,
+          supplier: input.supplier ?? null,
+          receipt_storage_path: input.receiptStoragePath ?? null,
+        })
+        .eq('id', id)
+        .select('*')
+        .single()
+      if (error || !row) throw new Error(error?.message ?? 'Failed to save the expense')
+      const oldReceipt = expenses.find((e) => e.id === id)?.receiptStoragePath
+      if (oldReceipt && oldReceipt !== input.receiptStoragePath) await supabase.storage.from('receipts').remove([oldReceipt])
+      const updated = fromRow(row as ExpenseRow)
+      setExpenses((prev) => prev.map((e) => (e.id === id ? updated : e)))
+      return updated
+    },
+    [expenses]
+  )
+
   const deleteExpense = useCallback(
     async (id: string) => {
       const expense = expenses.find((e) => e.id === id)
@@ -116,7 +147,7 @@ export function ExpensesProvider({ children }: { children: ReactNode }) {
     [expenses]
   )
 
-  const value = useMemo(() => ({ expenses, loading, addExpense, deleteExpense }), [expenses, loading, addExpense, deleteExpense])
+  const value = useMemo(() => ({ expenses, loading, addExpense, updateExpense, deleteExpense }), [expenses, loading, addExpense, updateExpense, deleteExpense])
 
   return <ExpensesContext.Provider value={value}>{children}</ExpensesContext.Provider>
 }

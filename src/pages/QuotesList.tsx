@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FileSpreadsheet, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,8 +17,9 @@ const statusFilters: (QuoteStatus | 'All')[] = ['All', 'Draft', 'Sent', 'Accepte
 export default function QuotesList() {
   const { quotes } = useQuotesStore()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<QuoteStatus | 'All'>('All')
+  const [status, setStatus] = useState<QuoteStatus | 'All'>(() => statusFilters.find((s) => s === searchParams.get('status')) ?? 'All')
 
   const filtered = useMemo(() => {
     let result = quotes

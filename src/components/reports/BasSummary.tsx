@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Download, Lock, Unlock } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,6 +18,7 @@ import { GstSetAsideCard } from '@/components/reports/GstSetAsideCard'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
 export function BasSummary() {
+  const navigate = useNavigate()
   const { settings, loading: businessLoading } = useBusinessSettings()
   const { invoices } = useInvoicesStore()
   const { expenses } = useExpensesStore()
@@ -176,15 +178,15 @@ export function BasSummary() {
           <CardHeader>
             <CardTitle className="text-warning">Missing receipts ({unverifiedExpenses.length})</CardTitle>
             <p className="text-sm text-muted-foreground">
-              These expenses are excluded from 1B until a receipt is attached — add one from Expenses.
+              These expenses are excluded from 1B until a receipt is attached. Click one to add it.
             </p>
           </CardHeader>
           <CardContent className="p-0">
             <Table>
               <TableBody>
                 {unverifiedExpenses.map((e) => (
-                  <TableRow key={e.id}>
-                    <TableCell>{e.description}</TableCell>
+                  <TableRow key={e.id} className="cursor-pointer" onClick={() => navigate(`/expenses/${e.id}/edit`)}>
+                    <TableCell className="text-primary">{e.description}</TableCell>
                     <TableCell className="text-muted-foreground">{formatDate(e.date)}</TableCell>
                     <TableCell className="text-right font-medium">{formatCurrency(e.amount)}</TableCell>
                   </TableRow>

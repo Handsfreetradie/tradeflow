@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { supabase } from '@/lib/supabase'
+import { savedSession, supabase } from '@/lib/supabase'
 import { clearOfflineCache } from '@/lib/offline/db'
-import { clearBusinessChoice } from '@/lib/auth/business-choice'
+import { clearBusinessChoice, clearSavedMemberships } from '@/lib/auth/business-choice'
 
 export type Role = 'owner' | 'employee'
 
@@ -34,15 +34,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false)
 
   useEffect(() => {
+    const keep = (next: Session | null) => setSession((prev) => (isSameSession(prev, next) ? prev : next))
+
+    // With no signal, renewing an expired pass can only time out — go in on the saved login instead of the sign-in screen.
+    const offlineSession = navigator.onLine ? null : savedSession()
+    if (offlineSession) {
+      setSession(offlineSession)
+      setLoading(false)
+    }
     supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
+      keep(data.session ?? savedSession())
       setLoading(false)
     })
     const { data: sub } = supabase.auth.onAuthStateChange((event, newSession) => {
       // Supabase re-announces the login every time the browser tab regains focus. Handing React a
       // brand-new session object each time made every data store reload and blank the screen,
       // wiping anything typed but not yet saved. Keep the same object unless the person changed.
-      setSession((prev) => (isSameSession(prev, newSession) ? prev : newSession))
+      keep(newSession ?? (event === 'SIGNED_OUT' ? null : savedSession()))
       if (event === 'PASSWORD_RECOVERY') setIsPasswordRecovery(true)
     })
     return () => sub.subscription.unsubscribe()
@@ -58,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     clearBusinessChoice()
+    clearSavedMemberships()
     await supabase.auth.signOut()
     await clearOfflineCache()
   }

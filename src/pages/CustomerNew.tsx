@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -16,18 +17,25 @@ export default function CustomerNew() {
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
 
-  const canSubmit = name.trim().length > 0
+  const [saving, setSaving] = useState(false)
+  const canSubmit = name.trim().length > 0 && !saving
 
   const submit = async () => {
     if (!canSubmit) return
-    const customer = await addCustomer({
-      name: name.trim(),
-      contact: contact.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      address: address.trim(),
-    })
-    navigate(`/customers/${customer.id}`)
+    setSaving(true)
+    try {
+      const customer = await addCustomer({
+        name: name.trim(),
+        contact: contact.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+      })
+      navigate(`/customers/${customer.id}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't save the customer")
+      setSaving(false)
+    }
   }
 
   return (
@@ -77,7 +85,7 @@ export default function CustomerNew() {
           Cancel
         </Button>
         <Button disabled={!canSubmit} onClick={submit}>
-          Save customer
+          {saving ? 'Saving…' : 'Save customer'}
         </Button>
       </div>
     </div>

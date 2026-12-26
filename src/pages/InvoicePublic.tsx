@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { StatusBadge } from '@/components/ui/badge'
 import { LineItemsTable } from '@/components/shared/LineItemsTable'
 import { LogoMark } from '@/components/shared/Logo'
+import { PublicLoadError } from '@/components/shared/PublicLoadError'
 import { supabase } from '@/lib/supabase'
 import { gstComponent } from '@/lib/bas'
 import type { GstType } from '@/lib/demo-data'
@@ -44,6 +45,7 @@ export default function InvoicePublic() {
   const [lineItems, setLineItems] = useState<PublicLineItem[]>([])
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     if (!token) return
@@ -51,9 +53,13 @@ export default function InvoicePublic() {
     Promise.all([
       supabase.rpc('get_public_invoice', { p_token: token }),
       supabase.rpc('get_public_invoice_line_items', { p_token: token }),
-      supabase.rpc('mark_invoice_viewed', { p_token: token }),
     ]).then(([invRes, liRes]) => {
       if (cancelled) return
+      if (invRes.error || liRes.error) {
+        setFailed(true)
+        setLoading(false)
+        return
+      }
       const row = invRes.data?.[0]
       if (!row) {
         setNotFound(true)
@@ -85,6 +91,16 @@ export default function InvoicePublic() {
       setLineItems((liRes.data ?? []).map((li) => ({ id: li.id, description: li.description, qty: li.qty, unitPrice: li.unit_price })))
       setLoading(false)
     })
+      .catch(() => {
+        if (cancelled) return
+        setFailed(true)
+        setLoading(false)
+      })
+    // Kept separate: failing to count the view must never stop the customer seeing their invoice.
+    supabase.rpc('mark_invoice_viewed', { p_token: token }).then(
+      () => {},
+      () => {}
+    )
     return () => {
       cancelled = true
     }
@@ -93,6 +109,8 @@ export default function InvoicePublic() {
   if (loading) {
     return <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">Loading…</div>
   }
+
+  if (failed) return <PublicLoadError what="invoice" />
 
   if (notFound || !invoice) {
     return (
@@ -110,9 +128,9 @@ export default function InvoicePublic() {
   const balanceDue = Math.round((total - invoice.paidAmount) * 100) / 100
 
   return (
-    <div className="min-h-screen bg-background p-6">
+    <div className="min-h-screen bg-background p-3 sm:p-6">
       <div className="mx-auto max-w-2xl overflow-hidden rounded-xl border border-border bg-white shadow-subtle">
-        <div className="space-y-8 p-8">
+        <div className="space-y-8 p-5 sm:p-8">
           <div>
             {invoice.businessLogoUrl ? (
               <img src={invoice.businessLogoUrl} alt={invoice.businessName} className="size-20 rounded-lg object-contain" />
@@ -126,7 +144,7 @@ export default function InvoicePublic() {
                 {invoice.businessLicenceNumber && <p className="text-xs text-muted-foreground">Lic. {invoice.businessLicenceNumber}</p>}
               </div>
               <div className="text-right">
-                <h1 className="text-xl font-semibold tracking-tight">INVOICE</h1>
+                <h1 className="text-xl font-semibold tracking-tight">{invoice.gstType === 'gst_inclusive' ? 'TAX INVOICE' : 'INVOICE'}</h1>
                 <p className="text-sm text-muted-foreground">{invoice.number}</p>
                 <div className="mt-2">
                   <StatusBadge status={invoice.status} />

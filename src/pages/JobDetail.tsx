@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, Pencil, MapPin, CalendarDays, Phone, Mail, Send, Zap, Trash2 } from 'lucide-react'
+import { ArrowLeft, Pencil, CalendarDays, Send, Zap, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EditJobPriceDialog } from '@/components/jobs/EditJobPriceDialog'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -27,6 +27,7 @@ import { JobWorkflow } from '@/components/jobs/JobWorkflow'
 import { ProgressClaimsCard } from '@/components/jobs/ProgressClaimsCard'
 import { JobStagesCard } from '@/components/jobs/JobStagesCard'
 import { CertificateOfComplianceCard } from '@/components/jobs/CertificateOfComplianceCard'
+import { EmailLink, MapLink, PhoneLink } from '@/components/shared/ContactLinks'
 import { useJobsStore } from '@/lib/store/jobs-store'
 import { useCustomersStore } from '@/lib/store/customers-store'
 import { useTeamStore } from '@/lib/store/team-store'
@@ -43,6 +44,7 @@ export default function JobDetail() {
   const { getCustomer } = useCustomersStore()
   const { team } = useTeamStore()
   const [noteText, setNoteText] = useState('')
+  const [savingNote, setSavingNote] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [priceOpen, setPriceOpen] = useState(false)
 
@@ -51,6 +53,20 @@ export default function JobDetail() {
   if (!job) return null
 
   const customer = getCustomer(job.customerId)
+
+  // Only clear the box once it's saved, so a dropped connection doesn't lose what was typed.
+  const saveNote = async () => {
+    if (!noteText.trim() || savingNote) return
+    setSavingNote(true)
+    try {
+      await addNote(job.id, noteText)
+      setNoteText('')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save the note')
+    } finally {
+      setSavingNote(false)
+    }
+  }
 
   const removeJob = async () => {
     try {
@@ -76,10 +92,7 @@ export default function JobDetail() {
             <StatusBadge status={job.status} />
           </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">{job.title}</h1>
-          <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-            <MapPin className="size-3.5" />
-            {job.address}
-          </p>
+          <MapLink address={job.address} className="mt-1" />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -160,18 +173,14 @@ export default function JobDetail() {
                   onChange={(e) => setNoteText(e.target.value)}
                   placeholder="Add a note about this job..."
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      addNote(job.id, noteText)
-                      setNoteText('')
-                    }
+                    if (e.key === 'Enter') saveNote()
                   }}
                 />
                 <Button
                   variant="secondary"
-                  onClick={() => {
-                    addNote(job.id, noteText)
-                    setNoteText('')
-                  }}
+                  aria-label="Add note"
+                  disabled={!noteText.trim() || savingNote}
+                  onClick={saveNote}
                 >
                   <Send />
                 </Button>
@@ -214,19 +223,10 @@ export default function JobDetail() {
                 {job.customer}
               </button>
               {customer && (
-                <div className="space-y-2 text-sm text-muted-foreground">
-                  <p className="flex items-center gap-2">
-                    <Phone className="size-3.5 shrink-0" />
-                    {customer.phone}
-                  </p>
-                  <p className="flex items-center gap-2">
-                    <Mail className="size-3.5 shrink-0" />
-                    {customer.email}
-                  </p>
-                  <p className="flex items-center gap-2">
-                    <MapPin className="size-3.5 shrink-0" />
-                    {customer.address}
-                  </p>
+                <div className="space-y-2">
+                  <PhoneLink phone={customer.phone} />
+                  <EmailLink email={customer.email} />
+                  <MapLink address={customer.address} />
                 </div>
               )}
             </CardContent>

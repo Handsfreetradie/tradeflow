@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { toast } from 'sonner'
 import { ArrowLeft, ChevronDown, Plus, Trash2, ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -12,7 +13,7 @@ import { useJobsStore, type NewJobStageInput } from '@/lib/store/jobs-store'
 import { useCustomersStore } from '@/lib/store/customers-store'
 import { useTeamStore } from '@/lib/store/team-store'
 import type { LineItem, PricingType } from '@/lib/demo-data'
-import { formatCurrency } from '@/lib/utils'
+import { formatMoney } from '@/lib/utils'
 
 let liSeq = 0
 const newLineItem = (): LineItem => ({ id: `new-${++liSeq}`, description: '', qty: 1, unitPrice: 0 })
@@ -24,6 +25,13 @@ const newStage = (): DraftStage => ({ id: `stage-${++stageSeq}`, name: '', targe
 const NEW_CUSTOMER = '__new__'
 
 export default function JobNew() {
+  const [searchParams] = useSearchParams()
+  const { loading } = useCustomersStore()
+  if (searchParams.get('customerId') && loading) return null
+  return <JobForm />
+}
+
+function JobForm() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { addJob } = useJobsStore()
@@ -60,7 +68,7 @@ export default function JobNew() {
     (usingNewCustomer ? newCustomerName.trim() : customerId)
 
   const submit = async () => {
-    if (!canSubmit) return
+    if (!canSubmit || submitting) return
     setSubmitting(true)
     try {
       let resolvedCustomerId = customerId
@@ -82,6 +90,8 @@ export default function JobNew() {
           : undefined,
       })
       navigate(`/jobs/${job.id}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save the job')
     } finally {
       setSubmitting(false)
     }
@@ -269,7 +279,7 @@ export default function JobNew() {
           {lineItems.length > 0 && (
             <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
               <span className="text-muted-foreground">{pricingType === 'Fixed Price' ? 'Quoted value' : 'Estimated value'}</span>
-              <span className="text-base font-semibold">{formatCurrency(total)}</span>
+              <span className="text-base font-semibold">{formatMoney(total)}</span>
             </div>
           )}
         </CardContent>

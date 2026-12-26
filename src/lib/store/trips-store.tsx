@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
+import { fetchAll, reportLoadError } from '@/lib/fetchAll'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useActiveBusiness } from '@/lib/auth/ActiveBusinessProvider'
 
@@ -68,15 +69,17 @@ export function TripsProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     setLoading(true)
     setTrips([])
-    supabase
-      .from('trips')
-      .select('*')
-      .eq('business_id', activeBusinessId)
-      .order('date', { ascending: false })
-      .then(({ data, error }) => {
-        if (cancelled) return
-        if (!error && data) setTrips((data as TripRow[]).map(fromRow))
-        setLoading(false)
+    fetchAll<TripRow>((from, to) =>
+      supabase.from('trips').select('*').eq('business_id', activeBusinessId).order('date', { ascending: false }).order('id').range(from, to)
+    )
+      .then((rows) => {
+        if (!cancelled) setTrips(rows.map(fromRow))
+      })
+      .catch((e) => {
+        if (!cancelled) reportLoadError(e)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
       })
     return () => {
       cancelled = true
